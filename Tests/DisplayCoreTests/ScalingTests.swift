@@ -1,0 +1,212 @@
+@testable import aqp_display
+import CoreGraphics
+import DisplayCore
+import Foundation
+import Testing
+
+@Test func filtersOdysseyScalesAndGroupsRefreshVariants() throws {
+    let display = testDisplay(modes: [
+        testMode(1, 3840, 1080, at: 120),
+        testMode(2, 3584, 1008, at: 120),
+        testMode(3, 400, 300),
+        testMode(4, 3584, 1008, at: 60),
+        testMode(5, 2560, 720),
+        testMode(6, 5120, 1440, scale: 1),
+        testMode(7, 3200, 900, usable: false),
+        testMode(8, 2560, 720, scale: 1),
+        testMode(9, 4480, 1260, scale: 1),
+    ], nativePixelSize: PointsSize(width: 5120, height: 1440))
+
+    // 1x modes only above the widest HiDPI scale, so the list reaches native (100 %); 2560x720 stays HiDPI-only.
+    let options = scaleOptions(for: display)
+    #expect(options.map(\.label) == ["2560x720", "3584x1008", "3840x1080", "4480x1260 · 1x", "5120x1440 · 1x"])
+    #expect(options.map { $0.kind(current: display.currentMode) } == [.native, .scaled, .scaled, .scaled, .native])
+    #expect(options.first?.modes.map(\.ioDisplayModeID) == [5])
+    let currentScale = try #require(options.first { $0.pointsWidth == 3584 })
+    #expect(currentScale.modes.map(\.ioDisplayModeID) == [2, 4])
+}
+
+@Test func classifiesTheCurrentModeAndTheModeEachOptionWouldApply() throws {
+    let nativePixelSize = PointsSize(width: 3840, height: 2160)
+    let native = testMode(1, 1920, 1080, at: 60)
+    let scaled = testMode(2, 1920, 1080, at: 120, scale: 3)
+    let sameRate = testMode(3, 1920, 1080, at: 60, scale: 3)
+    let tv = testDisplay(name: "Q80A", current: native, modes: [native, scaled], nativePixelSize: nativePixelSize)
+    let option = try #require(scaleOptions(for: tv).first)
+
+    #expect(tv.currentScaleKind == .native)
+    #expect(option.kind(current: tv.currentMode) == .native)
+    #expect(option.kind(current: scaled) == .scaled)
+
+    let withSameRate = testDisplay(current: native, modes: [native, sameRate], nativePixelSize: nativePixelSize)
+    let sameRateOption = try #require(scaleOptions(for: withSameRate).first)
+    #expect(withSameRate.currentScaleKind == .native)
+    #expect(sameRateOption.kind(current: withSameRate.currentMode) == .scaled)
+
+    let unknown = testDisplay(current: native, modes: [native])
+    #expect(unknown.currentScaleKind == nil)
+    #expect(try #require(scaleOptions(for: unknown).first).kind(current: native) == nil)
+}
+
+@Test func scalesCLIIncludesKindInTextAndJSON() throws {
+    let current = testMode(2, 3584, 1008)
+    let display = testDisplay(current: current, modes: [
+        testMode(1, 2560, 720), current, testMode(3, 4480, 1260, scale: 1), testMode(4, 5120, 1440, scale: 1),
+    ], nativePixelSize: PointsSize(width: 5120, height: 1440))
+
+    #expect(try scalesOutput(for: display, json: false) == """
+      2560x720 (native)
+    * 3584x1008 (scaled)
+      4480x1260 (scaled)
+      5120x1440 (native)
+    """)
+
+    let json = try scalesOutput(for: display, json: true)
+    let entries = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]])
+    #expect(entries.map { $0["kind"] as? String } == ["native", "scaled", "scaled", "native"])
+    #expect(entries.map { $0["isCurrent"] as? Bool } == [false, true, false, false])
+}
+
+@Test func fallsBackToUsableLowResolutionModesWithTheNativeRatio() {
+    let display = testDisplay(modes: [
+        testMode(1, 4096, 2304, scale: 1),
+        testMode(2, 400, 300),
+        testMode(3, 1616, 900, scale: 1),
+        testMode(4, 1617, 900, scale: 1),
+        testMode(5, 1920, 1080, scale: 1, usable: false),
+    ])
+
+    #expect(scaleOptions(for: display).map(\.size.description) == ["1616x900", "4096x2304"])
+    #expect(scaleOptions(for: testDisplay()).isEmpty)
+}
+
+@Test func prefersTheCurrentRefreshRateThenTheHighestRateAndPixelSize() throws {
+    let display = testDisplay(modes: [
+        testMode(1, 1920, 1080, at: 60),
+        testMode(2, 1920, 1080, at: 120, scale: 3),
+        testMode(3, 1920, 1080, at: 60, scale: 3),
+        testMode(4, 1920, 1080, at: 120),
+    ])
+    let option = try #require(scaleOptions(for: display).first)
+
+    #expect(bestMode(for: option, current: testMode(5, 1280, 720)).ioDisplayModeID == 3)
+    #expect(bestMode(for: option, current: testMode(6, 1280, 720, at: 59.94)).ioDisplayModeID == 2)
+    #expect(bestMode(for: option, current: nil).ioDisplayModeID == 2)
+}
+
+@Test func selectsDisplaysByIDMainAndCaseInsensitiveName() throws {
+    let displays = [
+        testDisplay(id: 10, name: "Samsung Odyssey", isMain: true),
+        testDisplay(id: 20, name: "Samsung Q80A"),
+    ]
+
+    #expect(try selectDisplay("20", from: displays).id == 20)
+    #expect(try selectDisplay("main", from: displays).id == 10)
+    #expect(try selectDisplay("oDySsEy", from: displays).id == 10)
+    #expect(throws: DisplaySelectionError.self) { try selectDisplay("samsung", from: displays) }
+    #expect(throws: DisplaySelectionError.self) { try selectDisplay("missing", from: displays) }
+
+    do {
+        _ = try selectDisplay("samsung", from: displays)
+    } catch let error as DisplaySelectionError {
+        #expect(error.message.contains("10 Samsung Odyssey"))
+        #expect(error.message.contains("20 Samsung Q80A"))
+    }
+}
+
+@Test func preferencesRoundTripAcrossDisplayIDChangesAndKeepDifferentSerials() throws {
+    try withPreferences { preferences in
+        let first = testDisplay(id: 10, serial: 100)
+        let second = testDisplay(id: 20, serial: 101)
+        let reconnected = testDisplay(id: 12, serial: 100)
+        let firstSize = PointsSize(width: 1920, height: 1080)
+        let secondSize = PointsSize(width: 3840, height: 2160)
+
+        #expect(try preferences.savedScale(for: first) == nil)
+        try preferences.save(firstSize, for: first)
+        try preferences.save(secondSize, for: second)
+        #expect(try preferences.savedScale(for: reconnected) == firstSize)
+        #expect(try preferences.savedScale(for: second) == secondSize)
+    }
+}
+
+@Test func reapplyOnlySwitchesDisplaysWithAnAvailableDifferentSavedScale() throws {
+    try withPreferences { preferences in
+        let current = testMode(11, 2560, 720, at: 120)
+        let target = testMode(12, 3584, 1008, at: 120)
+        let fastest = testMode(13, 3584, 1008, at: 240)
+        let modes = [current, target, fastest]
+        let needsSwitch = testDisplay(id: 1, serial: 1, current: current, modes: modes)
+        let alreadySet = testDisplay(id: 2, serial: 2, current: fastest, modes: modes)
+        let unavailable = testDisplay(id: 3, serial: 3, current: current, modes: modes)
+        let noPreference = testDisplay(id: 4, serial: 4, current: current, modes: modes)
+        let displays = [needsSwitch, alreadySet, unavailable, noPreference]
+        let switcher = FakeModeSwitcher()
+
+        try preferences.save(target.pointsSize, for: needsSwitch)
+        try preferences.save(target.pointsSize, for: alreadySet)
+        try preferences.save(PointsSize(width: 3840, height: 1080), for: unavailable)
+
+        let preview = reapply(displays: displays, preferences: preferences, switcher: switcher, dryRun: true)
+        #expect(switcher.calls.isEmpty)
+        #expect(preview.lines.first?.contains("would switch") == true)
+        #expect(!preview.hadErrors)
+
+        let lines = reapply(displays: displays, preferences: preferences, switcher: switcher)
+        #expect(switcher.calls == [.init(display: 1, modeID: 12)])
+        try #require(lines.count == 4)
+        #expect(lines[0].contains("switched"))
+        #expect(lines[1].contains("already at"))
+        #expect(lines[2].contains("is unavailable"))
+        #expect(lines[3].contains("no saved scale"))
+    }
+}
+
+@Test func aFailedSwitchKeepsThePreviousPreference() throws {
+    try withPreferences { preferences in
+        let display = testDisplay()
+        let previous = PointsSize(width: 2560, height: 720)
+        try preferences.save(previous, for: display)
+
+        #expect(throws: SwitchFailure.self) {
+            try applyScale(testMode(12, 3584, 1008), to: display,
+                           preferences: preferences, switcher: FakeModeSwitcher(fails: true))
+        }
+        #expect(try preferences.savedScale(for: display) == previous)
+    }
+}
+
+func testDisplay(
+    id: CGDirectDisplayID = 1, serial: UInt32 = 1, name: String = "Odyssey", isMain: Bool = false,
+    current: DisplayModeInfo? = nil, modes: [DisplayModeInfo] = [], nativePixelSize: PointsSize? = nil
+) -> DisplayInfo {
+    DisplayInfo(id: id, name: name, vendor: 0x4c2d, product: 0x773c, serial: serial,
+                isMain: isMain, isBuiltin: false, currentMode: current, modes: modes, nativePixelSize: nativePixelSize)
+}
+
+private func withPreferences(_ test: (ScalePreferences) throws -> Void) throws {
+    let temporaryDirectory = ProcessInfo.processInfo.environment["TMPDIR"]
+        .map { URL(filePath: $0, directoryHint: .isDirectory) } ?? FileManager.default.temporaryDirectory
+    let directory = temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try test(ScalePreferences(url: directory.appending(path: "preferences.json")))
+}
+
+private final class FakeModeSwitcher: ModeSwitcher {
+    struct Call: Equatable {
+        let display: CGDirectDisplayID
+        let modeID: Int32
+    }
+
+    private(set) var calls: [Call] = []
+    private let fails: Bool
+
+    init(fails: Bool = false) { self.fails = fails }
+
+    func setMode(display: CGDirectDisplayID, modeID: Int32) throws {
+        if fails { throw SwitchFailure() }
+        calls.append(Call(display: display, modeID: modeID))
+    }
+}
+
+private struct SwitchFailure: Error {}

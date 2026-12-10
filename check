@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+swift build
+
+# SwiftPM sometimes fails to resolve Swift Testing's macro plugin ("plugin for module 'TestingMacros' not found"):
+# 2 of 4 clean runs failed without this flag, 4 of 4 passed with it (measured 2026-11-26): a mitigation, not a cure.
+swift_bin=$(xcrun --find swift)
+plugins="$(dirname "$(dirname "$swift_bin")")/lib/swift/host/plugins/testing"
+if [[ -d "$plugins" ]]; then
+  swift test -Xswiftc -plugin-path -Xswiftc "$plugins"
+else
+  echo "check: warning: $plugins not found; running swift test without the plugin path" >&2
+  swift test
+fi

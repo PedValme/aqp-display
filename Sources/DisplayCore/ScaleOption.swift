@@ -1,0 +1,83 @@
+public struct PointsSize: Codable, Hashable, CustomStringConvertible {
+    public let width: Int
+    public let height: Int
+
+    public init(width: Int, height: Int) {
+        self.width = width
+        self.height = height
+    }
+
+    public var description: String { "\(width)x\(height)" }
+}
+
+public enum ScaleKind: String, Codable {
+    case native, scaled
+}
+
+extension DisplayModeInfo {
+    public var pointsSize: PointsSize { PointsSize(width: pointsWidth, height: pointsHeight) }
+
+    fileprivate var pixelArea: Double { Double(pixelWidth) * Double(pixelHeight) }
+
+    fileprivate var pixelSize: PointsSize { PointsSize(width: pixelWidth, height: pixelHeight) }
+
+    public func kind(nativePixelSize: PointsSize?) -> ScaleKind? {
+        guard let nativePixelSize else { return nil }
+        return pixelSize == nativePixelSize ? .native : .scaled
+    }
+}
+
+public struct ScaleOption {
+    public let size: PointsSize
+    public let modes: [DisplayModeInfo]
+    private let nativePixelSize: PointsSize?
+
+    /// False for the 1x options above the widest HiDPI scale.
+    public var isHiDPI: Bool { modes.allSatisfy(\.isHiDPI) }
+    public var label: String { isHiDPI ? size.description : "\(size.description) · 1x" }
+
+    public var pointsWidth: Int { size.width }
+    public var pointsHeight: Int { size.height }
+
+    public func kind(current: DisplayModeInfo?) -> ScaleKind? {
+        bestMode(for: self, current: current).kind(nativePixelSize: nativePixelSize)
+    }
+
+    fileprivate init(size: PointsSize, modes: [DisplayModeInfo], nativePixelSize: PointsSize?) {
+        self.size = size
+        self.modes = modes
+        self.nativePixelSize = nativePixelSize
+    }
+}
+
+public func scaleOptions(for display: DisplayInfo) -> [ScaleOption] {
+    guard let largest = display.modes
+        .filter({ $0.pixelWidth > 0 && $0.pixelHeight > 0 })
+        .max(by: { $0.pixelArea < $1.pixelArea })
+    else { return [] }
+
+    let usable = display.modes.filter { mode in
+        guard mode.isUsableForDesktopGUI, mode.pointsWidth > 0, mode.pointsHeight > 0 else { return false }
+        let scaledWidth = Double(mode.pointsWidth) * Double(largest.pixelHeight)
+        let referenceWidth = Double(largest.pixelWidth) * Double(mode.pointsHeight)
+        return abs(scaledWidth - referenceWidth) <= referenceWidth * 0.01
+    }
+    let hiDPI = usable.filter(\.isHiDPI)
+    // HiDPI backing stores are capped by the GPU (7680 px wide on Pro/Max chips), so HiDPI scales stop short of the
+    // native size (3840x1080 on a 5120x1440 panel). Above the widest HiDPI scale, offer the 1x modes up to native so
+    // the slider covers 100 %.
+    let widestHiDPI = hiDPI.map(\.pointsWidth).max() ?? 0
+    let modes = hiDPI.isEmpty ? usable : hiDPI + usable.filter { !$0.isHiDPI && $0.pointsWidth > widestHiDPI }
+    return Dictionary(grouping: modes, by: \.pointsSize)
+        .map { ScaleOption(size: $0.key, modes: $0.value, nativePixelSize: display.nativePixelSize) }
+        .sorted { ($0.pointsWidth, $0.pointsHeight) < ($1.pointsWidth, $1.pointsHeight) }
+}
+
+public func bestMode(for option: ScaleOption, current: DisplayModeInfo?) -> DisplayModeInfo {
+    option.modes.max { lhs, rhs in
+        let lhsMatches = lhs.refreshRate == current?.refreshRate
+        let rhsMatches = rhs.refreshRate == current?.refreshRate
+        if lhsMatches != rhsMatches { return rhsMatches }
+        return (lhs.refreshRate, lhs.pixelArea) < (rhs.refreshRate, rhs.pixelArea)
+    }! // Each option contains at least one mode from its size group.
+}

@@ -1,0 +1,18 @@
+.env
+.env.*
+!.env.example
+node_modules/
+.local/
+.claude/settings.local.json
+.claude/worktrees/
+.build/
+.build-release/
+build/
+.swiftpm/
+.atl/
+
+# Documents are kept as text sources, not as binaries.
+*.pdf
+*.docx
+*.pptx
+*.xlsx

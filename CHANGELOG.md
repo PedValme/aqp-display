@@ -1,0 +1,15 @@
+# Changelog
+
+## 0.1.0
+
+First public release.
+
+- Menu-bar app and CLI to list a display's HiDPI and 1x scales and switch between them, remembered per display and
+  re-applied after a reconnect or wake.
+- `override show|plan|install|undo`: write a finer scale list for any panel size to the system display override,
+  through the macOS administrator prompt, with backups and undo.
+- Favorite scales per display, and a native / scaled label on every scale.
+- `ddc get|set` and `input` over DDC/CI on Apple Silicon, with confirmation or `--yes`; power-mode writes also need
+  `--allow-power`.
+- Identical monitors (no EDID serial, or the same one) keep separate settings and are addressed over DDC by port.
+- macOS 14 or later, Apple Silicon only.

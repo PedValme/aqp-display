@@ -1,0 +1,120 @@
+# aqp-display
+
+A lightweight, open-source HiDPI scaler and monitor input switcher for macOS on Apple Silicon: a menu-bar app and a
+command-line tool.
+
+macOS offers few sharp ("HiDPI") sizes on monitors that are not 4K or 5K, such as 1440p, ultrawide and super-ultrawide
+panels. aqp-display writes a finer scale list for your monitor, lets you pick any of those sizes from the menu bar or
+the command line, remembers the choice per display, and switches the monitor's input over DDC/CI, so a script or a
+Stream Deck button can move a shared monitor between your Mac and another computer.
+
+## Who it is for
+- Apple Silicon Macs with an external monitor where macOS shows too few sizes, or only blurry ones.
+- Mac + PC desks that share one monitor and want to switch its input without the monitor's buttons.
+- People who want a scriptable CLI for both.
+
+## Requirements and limits
+- Apple Silicon, macOS 14 (Sonoma) or later. It has only been tested on macOS 27: the code targets macOS 14 without
+  newer APIs, but runs on earlier versions are untested. Intel Macs are not supported (the DDC path used here exists only on Apple Silicon).
+- DDC uses Apple's private `IOAVService` functions. A macOS update can break them; fixes are best effort.
+- Not on the App Store, and not notarized: you build it yourself, and the app is signed ad hoc.
+- Some monitors or TVs ignore DDC writes (some TVs reject them over HDMI), and some answer reads incorrectly.
+
+## Install from source
+You need a Swift 6.4 or later toolchain (Xcode or its command line tools); older toolchains stop at
+`swift-tools-version: 6.4`. The built app runs on macOS 14 or later, whatever macOS you build it on.
+
+```sh
+git clone https://github.com/PedValme/aqp-display.git
+cd aqp-display
+./check                      # build and run the tests
+scripts/install-cli.sh       # installs the CLI at ~/.local/bin/aqp-display
+scripts/bundle-app.sh        # builds "build/AQP Display.app" (menu-bar app)
+```
+
+macOS's default `PATH` omits `~/.local/bin`. Add it to `PATH` or call `~/.local/bin/aqp-display`.
+
+Copy `build/AQP Display.app` to `/Applications` if you like. An app you build yourself usually opens without a warning;
+if macOS blocks it, use **System Settings → Privacy & Security → Open Anyway**. Add it to
+**Login Items** to have it start with your Mac.
+
+## Getting more scales: the display override
+macOS reads a monitor's list of sizes from a system "display override" file under
+`/Library/Displays/Contents/Resources/Overrides/`. aqp-display can write one for your monitor:
+
+```sh
+aqp-display list                       # your displays, their IDs and current mode
+aqp-display override show <display>    # what is installed now
+aqp-display override plan <display>    # what would be installed, and the difference
+aqp-display override install <display> # write it (asks for your administrator password)
+aqp-display override undo <display>    # restore the previous file
+```
+
+The default plan keeps the panel's aspect ratio. It offers 1x sizes every 32 pixels from half the panel's width up to
+its native width, and, every 64 pixels from the native width up to twice it, each size both 1x and HiDPI (a HiDPI
+entry of width W looks like W/2). `--min`, `--max`, `--step`, `--hidpi-from` and `--hidpi-step` change it. With
+`plan`, `--out FILE` writes the plan to a file; with `install`, it writes that file before asking to install.
+
+Every install keeps a backup in `~/Library/Application Support/aqp-display/overrides/`, and `override undo` puts the
+previous file back. Install and undo are the only steps that run with administrator rights.
+
+**macOS rereads an override only when the display reconnects.** After installing, unplug and replug the monitor's
+cable (switching it off and on with its remote or button is often not enough).
+
+## Choosing a scale
+From the menu bar: click a display's size, or use its slider. Right-click a size to mark it as a favorite; favorites
+show at the top. A **native** mode is sharp because its pixels match the panel's. It uses HiDPI at half the panel's
+size or 1x at its full size. A **scaled** mode renders at another pixel size and is resampled, so it looks a little
+softer.
+
+From the command line:
+
+```sh
+aqp-display scales <display>            # available sizes, the current one marked
+aqp-display scale <display> 2560        # switch to "looks like 2560 wide"
+aqp-display scale <display> 2560x1440 --dry-run
+aqp-display favorites <display>
+aqp-display favorite add <display> 1920x1080
+aqp-display reapply                     # re-apply every display's saved size
+```
+
+A display is selected by its numeric ID, `main`, or a case-insensitive part of its name. The menu app re-applies each
+display's saved size when it reconnects or the Mac wakes.
+
+## Switching the monitor's input (DDC/CI)
+
+```sh
+aqp-display input <display>             # current input value
+aqp-display input <display> 15 --yes    # switch to input 15
+aqp-display ddc get <display> 0x10      # read any VCP code (here, brightness)
+aqp-display ddc set <display> 0x10 50 --yes
+```
+
+Input values depend on the monitor (common ones: 15 = DisplayPort 1, 17 = HDMI 1, 18 = HDMI 2): read the current one
+first. Every write asks for confirmation, or needs `--yes` when run from a script. The input switch reads the value
+back and prints `(confirmed, current=N)` or `(unconfirmed)`. It exits with status 0 in both cases, so scripts that
+need certainty should check the output.
+
+Power-mode writes (VCP 0xD6) are refused unless you also pass `--allow-power`: some monitor and adapter pairs do not
+come back from a DDC power-off without a physical replug.
+
+For a Stream Deck, a shortcut or another GUI app, call the CLI by its full path, `~/.local/bin/aqp-display`, since GUI
+apps start with a minimal `PATH`.
+
+## Files it writes
+- `~/Library/Application Support/aqp-display/`: saved sizes, favorites and override backups.
+- `/Library/Displays/Contents/Resources/Overrides/DisplayVendorID-<vid>/DisplayProductID-<pid>`: only on
+  `override install` or `override undo`, with your administrator password.
+
+To remove aqp-display, run `override undo` on each display you changed, once per install, until it says «Nothing to
+undo». Each undo restores the file that was there before that install or removes the file aqp-display created. It
+replaces any changes another tool made to that file after the last install. Then delete the app,
+`~/.local/bin/aqp-display` and `~/Library/Application Support/aqp-display/`.
+
+## Contributing
+Issues and pull requests are welcome. `./check` must pass. The design is in [docs/design.md](docs/design.md) and the
+technical decisions in [docs/decisions/](docs/decisions/README.md). Report security problems privately, as
+[SECURITY.md](SECURITY.md) explains.
+
+## License
+MIT, see [LICENSE](LICENSE).

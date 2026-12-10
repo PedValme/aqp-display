@@ -1,0 +1,47 @@
+# aqp-display: design
+
+A macOS menu-bar app and CLI for HiDPI scaling and the monitor input switch on Apple Silicon. The decisions behind it are in [decisions/](decisions/README.md).
+
+## Technical findings
+- **Scaling.** A HiDPI scale list is a system display override,
+  `/Library/Displays/Contents/Resources/Overrides/DisplayVendorID-<vid>/DisplayProductID-<pid>`, with a
+  `scale-resolutions` array; writing it needs administrator rights. macOS then lists the modes through the public API
+  (`CGDisplayCopyAllDisplayModes`), so switching between them is public API too. Backing stores are capped at 7680 px
+  wide on Pro/Max chips. macOS rereads an override when the display is reconnected (a cable replug); a TV's standby
+  keeps the link and is not enough.
+- **DDC.** The Apple Silicon path is the private `IOAVServiceCreateWithService` and `IOAVServiceReadI2C/WriteI2C`
+  (as in m1ddc). Some monitors answer every VCP read with their input reply: the CLI rejects a reply whose VCP code
+  does not match. Some TVs reject DDC writes over HDMI (IOKit 0xE0114000).
+- **Power.** Disconnecting a display (`CGSConfigureDisplayEnabled`), DDC 0xD6, `pmset displaysleepnow` and
+  `IOAVControllerSleepDisplay`/`WakeDisplay` were tried. Sleep and wake through the controller work for seconds; after
+  about an hour without signal the measured monitor and USB-C→HDMI adapter showed a placeholder EDID and only an
+  adapter replug restored them. DDC cannot wake a monitor from standby. Vendor-specific VCP codes (0xE0-0xFF) can hold power or factory
+  functions on some monitors: `ddc set` writes them like any other code, after confirmation or `--yes`, so only write
+  a vendor code you know.
+- **Ports.** A display's transport (DP→DP, DP→HDMI) is in the IORegistry under its `DCPEXT<n>`; only the branch of
+  the Mac's own HDMI port has a CEC service. Targets are matched by EDID, never "first external".
+
+## Design
+- **Form.** A native menu-bar app (SwiftUI `MenuBarExtra`) plus the CLI `aqp-display`, both on the `DisplayCore`
+  library.
+- **Scaling.** `aqp-display override show|plan|install|undo` writes the scale list only when it changes, through the
+  macOS administrator prompt, keeping other plist keys, warning before removing scales, with backups and an undo
+  history in `~/Library/Application Support/aqp-display/overrides/`. Modes switch with
+  `CGConfigureDisplayWithDisplayMode`; the menu shows the scales as "looks like" widths with a slider and a list, the
+  CLI takes `scale <display> <width>`. The chosen mode is remembered per display and re-applied after a reconnect or
+  wake.
+- **Input switch.** `ddc get|set` and `input` use `IOAVService` on the EDID-matched display. Writes need confirmation
+  or `--yes`. The input switch reads VCP 0x60 back and prints `(confirmed, current=N)` or `(unconfirmed)`. Both exit
+  with status 0. Automation (a Stream Deck plugin, a shortcut) calls the CLI at `~/.local/bin/aqp-display`.
+- **Power.** Out of scope: the app never cuts a display's signal or disconnects it on its own (see Technical
+  findings); a power-mode write happens only when the user runs `ddc set … 0xd6 … --allow-power`.
+- **Install.** Built locally, signed ad hoc: the CLI with `scripts/install-cli.sh`, the menu app with
+  `scripts/bundle-app.sh`.
+- **Check.** `./check`: `swift build` + `swift test`, with unit tests for the plist encoding, the scale list, mode
+  choice and DDC framing. Hardware calls sit behind protocols, so tests do not touch a screen.
+
+## Risks
+- Private APIs can change with a macOS update. `IOAVService*` (DDC) and `CoreDisplay_DisplayCreateInfoDictionary`
+  (telling identical monitors apart by port) are weak-linked: if one disappears, only that feature stops.
+- Override plists have been honoured for over a decade, though a Sonoma bug sometimes skipped them after wake.
+- The dead link after a long signal loss belongs to the adapter or the monitor; the app avoids causing it.
