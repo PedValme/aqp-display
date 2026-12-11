@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add an **Open at Login** toggle to the bundled menu-bar app.
+
 ## 0.1.0
 
 First public release.
