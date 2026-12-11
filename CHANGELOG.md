@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add a downloadable `AQP-Display.dmg` for Apple Silicon.
 - Add an **Open at Login** toggle to the bundled menu-bar app.
 - Re-apply saved display scales when the menu-bar app launches.
 

@@ -1,0 +1,119 @@
+:root {
+  color-scheme: light dark;
+  --background: #f6f7f2;
+  --ink: #15251c;
+  --muted: #45574d;
+  --rule: #b8c4b9;
+  --surface: #e6ede3;
+  --accent: #21523c;
+  --button-text: #fff;
+  font: 100%/1.6 system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #141d18;
+    --ink: #f0f4ec;
+    --muted: #bdc9bf;
+    --rule: #54675b;
+    --surface: #24352b;
+    --accent: #bcf0c9;
+    --button-text: #15251c;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--ink);
+}
+
+.wrap {
+  width: min(100% - 2rem, 66rem);
+  margin-inline: auto;
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 0.2em;
+}
+
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.site-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+  padding-block: 1.25rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.wordmark { font-weight: 750; }
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+}
+
+.hero { padding-block: clamp(2.5rem, 8vw, 6rem); }
+
+h1, h2 { line-height: 1.12; }
+
+h1 {
+  max-width: 19ch;
+  margin: 0;
+  font-size: clamp(2.25rem, 6.8vw, 5rem);
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+
+.hero > p { max-width: 58ch; }
+.hero > p:first-of-type { font-size: 1.125rem; }
+
+.download {
+  display: inline-block;
+  margin-top: 0.75rem;
+  padding: 0.85rem 1.15rem;
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: var(--button-text);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.download:hover { text-decoration: underline; }
+.requirements, .site-footer { color: var(--muted); }
+
+.screenshot { margin: 0 0 2.5rem; }
+.screenshot img { display: block; max-width: 100%; height: auto; }
+
+.install {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr));
+  gap: 2rem clamp(2rem, 6vw, 5rem);
+  padding-block: 2rem;
+  border-block: 1px solid var(--rule);
+}
+
+h2 { margin-top: 0; }
+.install p:last-child, pre:last-child { margin-bottom: 0; }
+ol { padding-inline-start: 1.5rem; }
+li + li { margin-top: 0.35rem; }
+
+pre {
+  padding: 1rem;
+  border-radius: 0.5rem;
+  background: var(--surface);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.site-footer { padding-block: 1.5rem 2rem; }
