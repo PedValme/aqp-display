@@ -79,7 +79,7 @@ aqp-display reapply                     # re-apply every display's saved size
 ```
 
 A display is selected by its numeric ID, `main`, or a case-insensitive part of its name. The menu app re-applies each
-display's saved size when it reconnects or the Mac wakes.
+display's saved size at launch, after a reconnect or wake.
 
 ## Switching the monitor's input (DDC/CI)
 
