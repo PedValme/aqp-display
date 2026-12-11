@@ -19,7 +19,15 @@ if [[ -n "$tree_status" ]]; then
   echo 'A clean working tree is required to build a release.' >&2
   exit 1
 fi
+if [[ $(git symbolic-ref --quiet --short HEAD) != main ]]; then
+  echo 'Releases must be built from the main branch.' >&2
+  exit 1
+fi
 commit=$(git rev-parse HEAD)
+if ! remote_commit=$(git rev-parse --verify refs/remotes/origin/main) || [[ "$commit" != "$remote_commit" ]]; then
+  echo 'HEAD must match origin/main. Fetch origin and sync main before releasing.' >&2
+  exit 1
+fi
 
 ./check
 
@@ -44,14 +52,17 @@ codesign --sign - --identifier com.aqpintelligence.display.dmg "$staging/assets/
 
 install -m 755 "$bin_dir/aqp-display" "$staging/cli/aqp-display"
 codesign --force --sign - "$staging/cli/aqp-display"
-COPYFILE_DISABLE=1 tar -czf "$staging/assets/aqp-display-cli-arm64.tar.gz" -C "$staging/cli" aqp-display
+COPYFILE_DISABLE=1 tar -czf "$staging/assets/aqp-display-cli-arm64.tar.gz" \
+  --uid 0 --gid 0 --uname root --gname wheel -C "$staging/cli" aqp-display
 
 (
   cd "$staging/assets"
   shasum -a 256 AQP-Display.dmg aqp-display-cli-arm64.tar.gz > SHA256SUMS
 )
-mkdir -p build/release
+rm -rf build/release
+mkdir build/release
 mv -f "$staging/assets/"* build/release/
 
 printf '\nRelease assets are in build/release/. To publish from the repository root, run:\n'
-printf 'gh release create v%s build/release/* --target %s --generate-notes\n' "$version" "$commit"
+printf 'gh release create v%s build/release/AQP-Display.dmg build/release/aqp-display-cli-arm64.tar.gz build/release/SHA256SUMS --target %s --generate-notes\n' \
+  "$version" "$commit"

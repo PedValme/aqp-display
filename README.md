@@ -30,12 +30,19 @@ Privacy & Security**, click **Open Anyway**, and confirm **Open**. You only need
 signed ad hoc and isn't notarized because the project has no paid Apple Developer ID certificate. You can inspect the
 source in this repository or build it yourself.
 
-For the CLI, download `aqp-display-cli-arm64.tar.gz` from the same release. In the folder where you downloaded it, run:
+For the CLI, download `aqp-display-cli-arm64.tar.gz` and `SHA256SUMS` from the same release. The checksum verifies that
+the archive is intact but does not verify who made it. In the download folder, verify and extract the archive:
 
 ```sh
-mkdir -p ~/.local/bin
+shasum -a 256 -c SHA256SUMS --ignore-missing &&
+mkdir -p ~/.local/bin &&
 tar -xzf aqp-display-cli-arm64.tar.gz -C ~/.local/bin
-xattr -d com.apple.quarantine ~/.local/bin/aqp-display
+```
+
+The `xattr` command removes the download quarantine flag so macOS can run the unnotarized CLI.
+
+```sh
+xattr -d com.apple.quarantine ~/.local/bin/aqp-display 2>/dev/null || true
 ```
 
 ### Homebrew
