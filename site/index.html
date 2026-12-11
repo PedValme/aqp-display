@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Fine HiDPI scaling and monitor input switching for Apple Silicon Macs.">
+  <title>AQP Display — HiDPI scaling for Apple Silicon Macs</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="wrap site-header">
+    <span class="wordmark">AQP Display</span>
+    <nav aria-label="Project links">
+      <a href="https://github.com/PedValme/aqp-display">GitHub</a>
+      <a href="https://github.com/PedValme/aqp-display/blob/main/README.md">README</a>
+      <a href="https://github.com/PedValme/aqp-display/issues">Issues</a>
+    </nav>
+  </header>
+
+  <main class="wrap">
+    <section class="hero" aria-labelledby="headline">
+      <h1 id="headline">Blurry external monitor or too few sizes on your Apple Silicon Mac?</h1>
+      <p>AQP Display adds fine HiDPI scales for 1440p, ultrawide and other monitors macOS offers few sharp sizes for. Pick and save favorite
+        sizes in the menu bar, or switch a shared monitor’s input between your Mac and PC over DDC. The CLI lets you
+        automate both, for example with a Stream Deck.</p>
+      <a class="download" href="https://github.com/PedValme/aqp-display/releases/latest/download/AQP-Display.dmg">Download for macOS (Apple Silicon)</a>
+      <p class="requirements">Requires Apple Silicon and macOS 14 or later. Tested on macOS 27.</p>
+    </section>
+
+    <!-- Screenshot slot: add site/screenshot.png, then uncomment and update the alt text to match.
+    <figure class="screenshot">
+      <img src="screenshot.png" alt="AQP Display’s menu showing favorite HiDPI scales for an external monitor">
+    </figure>
+    -->
+
+    <div class="install">
+      <section>
+        <h2>Install</h2>
+        <p>Open the downloaded disk image and drag <strong>AQP Display</strong> to <strong>Applications</strong>,
+          or install the same app with Homebrew.</p>
+        <pre><code>brew install --cask pedvalme/tap/aqp-display</code></pre>
+      </section>
+      <section>
+        <h2>First open</h2>
+        <ol>
+          <li>Launch AQP Display from Applications. macOS will block it on first open.</li>
+          <li>Go to <strong>System Settings → Privacy &amp; Security</strong> and click <strong>Open Anyway</strong>.</li>
+          <li>Confirm with <strong>Open</strong>. You only need to do this once.</li>
+        </ol>
+        <p>The app is signed ad hoc and isn’t notarized because the project has no paid Apple Developer ID certificate.
+          You can inspect the source or build it yourself on GitHub.</p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="wrap site-footer">Free and open source, <a href="https://github.com/PedValme/aqp-display/blob/main/LICENSE">MIT</a></footer>
+</body>
+</html>
