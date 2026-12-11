@@ -35,8 +35,8 @@ scripts/bundle-app.sh        # builds "build/AQP Display.app" (menu-bar app)
 macOS's default `PATH` omits `~/.local/bin`. Add it to `PATH` or call `~/.local/bin/aqp-display`.
 
 Copy `build/AQP Display.app` to `/Applications` if you like. An app you build yourself usually opens without a warning;
-if macOS blocks it, use **System Settings → Privacy & Security → Open Anyway**. Add it to
-**Login Items** to have it start with your Mac.
+if macOS blocks it, use **System Settings → Privacy & Security → Open Anyway**.
+Launch the `.app` bundle, preferably from `/Applications`, and enable **Open at Login** in the menu to start it when you log in.
 
 ## Getting more scales: the display override
 macOS reads a monitor's list of sizes from a system "display override" file under

@@ -14,6 +14,6 @@ let package = Package(
         .target(name: "DisplayCore", linkerSettings: [.linkedFramework("CoreDisplay")]),
         .executableTarget(name: "aqp-display", dependencies: ["DisplayCore"]),
         .executableTarget(name: "AQPDisplayMenu", dependencies: ["DisplayCore"]),
-        .testTarget(name: "DisplayCoreTests", dependencies: ["DisplayCore", "aqp-display"]),
+        .testTarget(name: "DisplayCoreTests", dependencies: ["DisplayCore", "aqp-display", "AQPDisplayMenu"]),
     ]
 )

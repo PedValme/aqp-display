@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import DisplayCore
+import ServiceManagement
 import SwiftUI
 
 @main
@@ -54,25 +55,72 @@ final class MenuAppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+@MainActor
+protocol LoginItemService {
+    var status: SMAppService.Status { get }
+    func register() throws
+    func unregister() throws
+    func openLoginItemsSettings()
+}
+
+extension SMAppService: LoginItemService {
+    func openLoginItemsSettings() {
+        SMAppService.openSystemSettingsLoginItems()
+    }
+}
+
 // ObservableObject rather than the @Observable macro, chosen while chasing a Swift Testing plugin failure that later
 // proved intermittent and unrelated (see ./check); either works.
 @MainActor
 final class MenuModel: ObservableObject {
-    static let shared = MenuModel()
+    static let shared = MenuModel(
+        loginItemService: Bundle.main.bundleURL.pathExtension == "app" ? SMAppService.mainApp : nil
+    )
 
     @Published private(set) var displays: [DisplayInfo] = []
     @Published private(set) var favoritesByDisplay: [CGDirectDisplayID: Set<PointsSize>] = [:]
     @Published private(set) var errorMessage: String?
     @Published private(set) var favoritesError: String?
     @Published var monitoringError: String?
+    @Published private(set) var loginItemStatus: SMAppService.Status = .notRegistered
+    @Published private(set) var loginItemError: String?
 
     private let provider = CoreGraphicsDisplayProvider()
     private let switcher = CoreGraphicsModeSwitcher()
     private let preferences = ScalePreferences()
     private let favoriteScales = FavoriteScales()
+    private let loginItemService: (any LoginItemService)?
     private var pendingReapply: Task<Void, Never>?
 
-    private init() {}
+    init(loginItemService: (any LoginItemService)?) {
+        self.loginItemService = loginItemService
+    }
+
+    var showsOpenAtLogin: Bool { loginItemService != nil }
+
+    func refreshLoginItemStatus() {
+        guard let loginItemService else { return }
+        loginItemStatus = loginItemService.status
+    }
+
+    func setOpenAtLogin(_ enabled: Bool) {
+        guard let loginItemService else { return }
+        defer { refreshLoginItemStatus() }
+        do {
+            if enabled {
+                try loginItemService.register()
+            } else {
+                try loginItemService.unregister()
+            }
+            loginItemError = nil
+        } catch {
+            loginItemError = "Could not update Open at Login: \(error.localizedDescription)"
+        }
+    }
+
+    func openLoginItemsSettings() {
+        loginItemService?.openLoginItemsSettings()
+    }
 
     func refresh() {
         do {

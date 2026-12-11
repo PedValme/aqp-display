@@ -1,5 +1,6 @@
 import AppKit
 import DisplayCore
+import ServiceManagement
 import SwiftUI
 
 struct MenuContent: View {
@@ -40,12 +41,35 @@ struct MenuContent: View {
                 // zero and only «Quit» shows (seen 2026-11-27).
                 .frame(minHeight: 360, maxHeight: 520)
             }
-            Button("Quit") { NSApplication.shared.terminate(nil) }
-                .keyboardShortcut("q")
+            if model.showsOpenAtLogin {
+                if model.loginItemStatus == .requiresApproval {
+                    Text("Approve in System Settings → General → Login Items.")
+                        .foregroundStyle(.secondary)
+                    Button("Open Login Items Settings") { model.openLoginItemsSettings() }
+                }
+                if let message = model.loginItemError {
+                    Text(message)
+                        .foregroundStyle(.red)
+                }
+            }
+            HStack {
+                if model.showsOpenAtLogin {
+                    Toggle("Open at Login", isOn: Binding(
+                        get: { model.loginItemStatus == .enabled },
+                        set: { model.setOpenAtLogin($0) }
+                    ))
+                    Spacer()
+                }
+                Button("Quit") { NSApplication.shared.terminate(nil) }
+                    .keyboardShortcut("q")
+            }
         }
         .padding(14)
         .frame(width: 340)
-        .onAppear { model.refreshFavorites() }
+        .onAppear {
+            model.refreshFavorites()
+            model.refreshLoginItemStatus()
+        }
     }
 }
 
