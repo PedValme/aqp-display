@@ -38,6 +38,7 @@ final class MenuAppDelegate: NSObject, NSApplicationDelegate {
             self, selector: #selector(didWake(_:)), name: NSWorkspace.didWakeNotification, object: nil
         )
         model.refresh()
+        model.scheduleReapply()
     }
 
     func applicationWillTerminate(_ notification: Notification) {

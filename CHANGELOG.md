@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Add an **Open at Login** toggle to the bundled menu-bar app.
+- Re-apply saved display scales when the menu-bar app launches.
 
 ## 0.1.0
 

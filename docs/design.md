@@ -28,8 +28,8 @@ A macOS menu-bar app and CLI for HiDPI scaling and the monitor input switch on A
   macOS administrator prompt, keeping other plist keys, warning before removing scales, with backups and an undo
   history in `~/Library/Application Support/aqp-display/overrides/`. Modes switch with
   `CGConfigureDisplayWithDisplayMode`; the menu shows the scales as "looks like" widths with a slider and a list, the
-  CLI takes `scale <display> <width>`. The chosen mode is remembered per display and re-applied after a reconnect or
-  wake.
+  CLI takes `scale <display> <width>`. The chosen mode is remembered per display and re-applied at launch, after a
+  reconnect or wake.
 - **Input switch.** `ddc get|set` and `input` use `IOAVService` on the EDID-matched display. Writes need confirmation
   or `--yes`. The input switch reads VCP 0x60 back and prints `(confirmed, current=N)` or `(unconfirmed)`. Both exit
   with status 0. Automation (a Stream Deck plugin, a shortcut) calls the CLI at `~/.local/bin/aqp-display`.
