@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
 - Add a downloadable `AQP-Display.dmg` for Apple Silicon.
 - Add an **Open at Login** toggle to the bundled menu-bar app.
