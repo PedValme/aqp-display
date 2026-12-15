@@ -11,6 +11,8 @@ decisions in [docs/decisions/](docs/decisions/README.md). Project files are in E
   `swift run AQPDisplayMenu` or bundle it with `scripts/bundle-app.sh`.
 - Check: `./check` (`swift build` + `swift test`). Run it before every commit and pull request. It passes Swift Testing's macro plugin
   path explicitly because SwiftPM sometimes fails to find it (see the script).
+- Releasing uses `scripts/release.sh <version>` from a clean tree with a matching version in `scripts/Info.plist`.
+  It runs `./check`, writes the arm64 release assets to `build/release/`, and prints the GitHub release command.
 - Install the CLI at `$HOME/.local/bin/aqp-display` with `scripts/install-cli.sh`; automation started from a GUI app
   should call this exact path, because GUI apps start with a minimal `PATH`.
 - `aqp-display override show|plan|install|undo <display>` inspects, previews, installs, or restores the display's

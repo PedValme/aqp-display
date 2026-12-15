@@ -17,10 +17,44 @@ Stream Deck button can move a shared monitor between your Mac and another comput
 - Apple Silicon, macOS 14 (Sonoma) or later. It has only been tested on macOS 27: the code targets macOS 14 without
   newer APIs, but runs on earlier versions are untested. Intel Macs are not supported (the DDC path used here exists only on Apple Silicon).
 - DDC uses Apple's private `IOAVService` functions. A macOS update can break them; fixes are best effort.
-- Not on the App Store, and not notarized: you build it yourself, and the app is signed ad hoc.
+- Not on the App Store. Release builds are signed ad hoc and are not notarized.
 - Some monitors or TVs ignore DDC writes (some TVs reject them over HDMI), and some answer reads incorrectly.
 
-## Install from source
+## Install
+
+### Download
+
+Download `AQP-Display.dmg` from the [latest release](https://github.com/PedValme/aqp-display/releases/latest), open it,
+and drag **AQP Display** to **Applications**. Try opening the app once. When macOS blocks it, go to **System Settings →
+Privacy & Security**, click **Open Anyway**, and confirm **Open**. You only need to do this on first open. The app is
+signed ad hoc and isn't notarized because the project has no paid Apple Developer ID certificate. You can inspect the
+source in this repository or build it yourself.
+
+For the CLI, download `aqp-display-cli-arm64.tar.gz` and `SHA256SUMS` from the same release. The checksum verifies that
+the archive is intact but does not verify who made it. In the download folder, verify and extract the archive:
+
+```sh
+shasum -a 256 -c SHA256SUMS --ignore-missing &&
+mkdir -p ~/.local/bin &&
+tar -xzf aqp-display-cli-arm64.tar.gz -C ~/.local/bin
+```
+
+The `xattr` command removes the download quarantine flag so macOS can run the unnotarized CLI.
+
+```sh
+xattr -d com.apple.quarantine ~/.local/bin/aqp-display 2>/dev/null || true
+```
+
+### Homebrew
+
+```sh
+brew install --cask pedvalme/tap/aqp-display
+```
+
+The cask installs the same disk image. The first-open step above still applies.
+
+### Build from source
+
 You need a Swift 6.4 or later toolchain (Xcode or its command line tools); older toolchains stop at
 `swift-tools-version: 6.4`. The built app runs on macOS 14 or later, whatever macOS you build it on.
 
@@ -32,10 +66,11 @@ scripts/install-cli.sh       # installs the CLI at ~/.local/bin/aqp-display
 scripts/bundle-app.sh        # builds "build/AQP Display.app" (menu-bar app)
 ```
 
-macOS's default `PATH` omits `~/.local/bin`. Add it to `PATH` or call `~/.local/bin/aqp-display`.
-
 Copy `build/AQP Display.app` to `/Applications` if you like. An app you build yourself usually opens without a warning;
 if macOS blocks it, use **System Settings → Privacy & Security → Open Anyway**.
+
+macOS's default `PATH` omits `~/.local/bin`. Add it to `PATH` or call `~/.local/bin/aqp-display`.
+
 Launch the `.app` bundle, preferably from `/Applications`, and enable **Open at Login** in the menu to start it when you log in.
 
 ## Getting more scales: the display override
