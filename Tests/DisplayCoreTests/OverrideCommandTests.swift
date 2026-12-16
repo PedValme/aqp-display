@@ -351,6 +351,37 @@ private final class FakeOverrideInstaller: OverrideInstaller {
     #expect(String(decoding: output, as: UTF8.self) == path)
 }
 
+@Test func undoBackupReadsOnlyTheNewestMatchingEntry() throws {
+    try withOverrideTestDirectory { directory in
+        let harness = InstallerHarness(directory: directory)
+        let installer = harness.installer
+        #expect(try installer.undoBackup(vendor: vendor, product: product) == nil)
+        #expect(!FileManager.default.fileExists(atPath: harness.backups.path))
+
+        let original = try originalOverride()
+        _ = try harness.writeBackup(original)
+        let restored = try DisplayOverride(propertyList: original)
+        #expect(try installer.undoBackup(vendor: vendor, product: product)?.displayOverride == restored)
+
+        let newest = harness.backups.appending(path: "4c2d-773c-2.absent")
+        try Data().write(to: newest)
+        try Data().write(to: harness.backups.appending(path: "4c2d-773d-3.plist"))
+        let absent = try #require(try installer.undoBackup(vendor: vendor, product: product))
+        #expect(absent.displayOverride == nil)
+
+        let invalid = harness.backups.appending(path: "4c2d-773c-3.plist")
+        try Data().write(to: invalid)
+        do {
+            _ = try installer.undoBackup(vendor: vendor, product: product)
+            Issue.record("Expected an invalid backup error")
+        } catch let OverrideHistoryError.invalidBackup(url) {
+            // The directory listing returns /private/var for the temporary directory's /var.
+            #expect(url.resolvingSymlinksInPath() == invalid.resolvingSymlinksInPath())
+        }
+        #expect(harness.commands.isEmpty)
+    }
+}
+
 private func originalOverride(metadata: Data = Data([0xab])) throws -> Data {
     try PropertyListSerialization.data(fromPropertyList: [
         "DisplayVendorID": vendor,

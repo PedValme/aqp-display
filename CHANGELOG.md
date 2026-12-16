@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Install or undo a finer scale list for an external monitor from the menu bar.
 - Add an **Open at Login** toggle to the bundled menu-bar app.
 - Re-apply saved display scales when the menu-bar app launches.
 

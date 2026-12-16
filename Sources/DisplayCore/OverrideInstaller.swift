@@ -7,6 +7,12 @@ public protocol OverrideInstaller {
     func undo(vendor: UInt32, product: UInt32) throws
 }
 
+public struct OverrideBackup: Equatable {
+    public let displayOverride: DisplayOverride?
+    let url: URL
+    let data: Data?
+}
+
 public struct SystemOverrideInstaller: OverrideInstaller {
     // Leave room for Base64 and the shell script in the administrator command's argv.
     private static let maximumPlistBytes = 128 * 1024
@@ -70,16 +76,7 @@ public struct SystemOverrideInstaller: OverrideInstaller {
         guard try newestBackup(prefix: prefix) != nil else { throw OverrideHistoryError.nothingToUndo }
         try withLock(prefix: prefix) {
             guard let backup = try newestBackup(prefix: prefix) else { throw OverrideHistoryError.nothingToUndo }
-            let previous = backup.url.pathExtension == "absent" ? nil : try Data(contentsOf: backup.url)
-            if let previous {
-                try validatePlistSize(previous)
-                guard let restored = try? DisplayOverride(propertyList: previous) else {
-                    throw OverrideHistoryError.invalidBackup(backup.url)
-                }
-                guard restored.vendor == vendor, restored.product == product else {
-                    throw OverrideFormatError.displayIDMismatch(backup.url)
-                }
-            }
+            let previous = try readBackup(at: backup.url, vendor: vendor, product: product).data
             let current = try overrideFileData(at: target)
             let archive = backupDirectory.appending(path: "undone", directoryHint: .isDirectory)
                 .appending(path: "\(backup.url.deletingPathExtension().lastPathComponent)-\(UUID().uuidString)",
@@ -99,6 +96,26 @@ public struct SystemOverrideInstaller: OverrideInstaller {
             // Consume the entry after restoring it. On failure it remains available for a retry.
             try FileManager.default.moveItem(at: backup.url, to: archive.appending(path: backup.url.lastPathComponent))
         }
+    }
+
+    public func undoBackup(vendor: UInt32, product: UInt32) throws -> OverrideBackup? {
+        guard let backup = try newestBackup(prefix: backupPrefix(vendor: vendor, product: product)) else { return nil }
+        return try readBackup(at: backup.url, vendor: vendor, product: product)
+    }
+
+    private func readBackup(at url: URL, vendor: UInt32, product: UInt32) throws -> OverrideBackup {
+        if url.pathExtension == "absent" {
+            return OverrideBackup(displayOverride: nil, url: url, data: nil)
+        }
+        let data = try Data(contentsOf: url)
+        try validatePlistSize(data)
+        guard let restored = try? DisplayOverride(propertyList: data) else {
+            throw OverrideHistoryError.invalidBackup(url)
+        }
+        guard restored.vendor == vendor, restored.product == product else {
+            throw OverrideFormatError.displayIDMismatch(url)
+        }
+        return OverrideBackup(displayOverride: restored, url: url, data: data)
     }
 
     private func validatePlistSize(_ data: Data) throws {
@@ -223,11 +240,13 @@ private func runAdministratorScript(_ command: String) throws {
     }
 }
 
-private struct OverrideInstallationError: LocalizedError {
+public struct OverrideInstallationError: LocalizedError {
     let status: Int32
     let message: String
 
-    var errorDescription: String? {
+    public var isCancelled: Bool { message.hasSuffix(" (-128)") }
+
+    public var errorDescription: String? {
         message.isEmpty ? "Administrator command failed (status \(status))." : message
     }
 }

@@ -40,7 +40,15 @@ Launch the `.app` bundle, preferably from `/Applications`, and enable **Open at 
 
 ## Getting more scales: the display override
 macOS reads a monitor's list of sizes from a system "display override" file under
-`/Library/Displays/Contents/Resources/Overrides/`. aqp-display can write one for your monitor:
+`/Library/Displays/Contents/Resources/Overrides/`.
+
+In the menu bar, find your external monitor and choose **Add More Scales…** below its slider. Review the scales
+that will be added or removed, then choose **Install** and enter your administrator password. Select
+**Undo Scale List Change…** to restore the previous list when a backup is available.
+
+**After an install or undo, unplug and replug the monitor's cable.** macOS reads the list on reconnect.
+
+From the command line:
 
 ```sh
 aqp-display list                       # your displays, their IDs and current mode
@@ -50,16 +58,13 @@ aqp-display override install <display> # write it (asks for your administrator p
 aqp-display override undo <display>    # restore the previous file
 ```
 
-The default plan keeps the panel's aspect ratio. It offers 1x sizes every 32 pixels from half the panel's width up to
+The menu and CLI use the same default plan, which keeps the panel's aspect ratio. It offers 1x sizes every 32 pixels from half the panel's width up to
 its native width, and, every 64 pixels from the native width up to twice it, each size both 1x and HiDPI (a HiDPI
 entry of width W looks like W/2). `--min`, `--max`, `--step`, `--hidpi-from` and `--hidpi-step` change it. With
 `plan`, `--out FILE` writes the plan to a file; with `install`, it writes that file before asking to install.
 
-Every install keeps a backup in `~/Library/Application Support/aqp-display/overrides/`, and `override undo` puts the
-previous file back. Install and undo are the only steps that run with administrator rights.
-
-**macOS rereads an override only when the display reconnects.** After installing, unplug and replug the monitor's
-cable (switching it off and on with its remote or button is often not enough).
+Every install keeps a backup in `~/Library/Application Support/aqp-display/overrides/`. Install and undo are the
+only steps that run with administrator rights.
 
 ## Choosing a scale
 From the menu bar: click a display's size, or use its slider. Right-click a size to mark it as a favorite; favorites
