@@ -68,6 +68,7 @@ struct MenuContent: View {
                 }
                 Button("Quit") { NSApplication.shared.terminate(nil) }
                     .keyboardShortcut("q")
+                    .disabled(model.isChangingScaleList)
             }
         }
         .padding(14)
@@ -104,10 +105,14 @@ private struct ScaleListControls: View {
     let display: DisplayInfo
 
     var body: some View {
-        if !display.isBuiltin, case let .confirming(selected, change) = model.scaleListState,
+        if !display.isBuiltin, case let .confirming(selected, change, notice) = model.scaleListState,
            selected.id == display.id {
-            confirmation(change)
+            confirmation(change, notice: notice)
                 .font(.callout)
+        } else if let reason = model.scaleListOptions[display.id]?.blockedReason {
+            Text(reason)
+                .font(.callout)
+                .foregroundStyle(.secondary)
         } else if let options = model.scaleListOptions[display.id],
                   options.install != nil || options.undo != nil || options.installReason != nil || options.undoError != nil {
             VStack(alignment: .leading, spacing: 4) {
@@ -119,31 +124,26 @@ private struct ScaleListControls: View {
                     Text(error)
                         .foregroundStyle(.secondary)
                 }
-                if options.install != nil { actionButton(.install) }
-                if options.undo != nil { actionButton(.undo) }
+                if let install = options.install { actionButton(install) }
+                if let undo = options.undo { actionButton(undo) }
             }
             .font(.callout)
             .disabled(model.isChangingScaleList)
         }
     }
 
-    private func actionButton(_ action: ScaleListAction) -> some View {
-        Button(action.title) { model.requestScaleListChange(action, for: display) }
-            .accessibilityLabel("\(action.title) for \(display.name)")
+    private func actionButton(_ change: ScaleListChange) -> some View {
+        Button(change.title) { model.requestScaleListChange(change.action, for: display) }
+            .accessibilityLabel("\(change.title) for \(display.name)")
     }
 
-    private func confirmation(_ change: ScaleListChange) -> some View {
+    private func confirmation(_ change: ScaleListChange, notice: String?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let diff = change.diff {
-                let added = diff.added.count
-                let removed = diff.removed.count
-                // macOS may leave out sizes the Mac or the link cannot drive.
-                Text("Up to \(added) \(added == 1 ? "scale" : "scales") will be added.")
-                if removed > 0 {
-                    Text("\(removed) existing \(removed == 1 ? "entry" : "entries") will be removed.")
-                }
-            } else {
-                Text("Scale counts are unavailable.")
+            if let notice {
+                Text(notice)
+            }
+            ForEach(change.confirmationLines, id: \.self) { line in
+                Text(line)
             }
             Text("macOS will ask for an administrator password. Unplug and replug the monitor’s cable afterward.")
                 .foregroundStyle(.secondary)

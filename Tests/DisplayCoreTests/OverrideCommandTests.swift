@@ -295,15 +295,15 @@ private final class FakeOverrideInstaller: OverrideInstaller {
         let previous = mismatched ? try wrongDisplay.propertyListData() : Data("invalid plist".utf8)
         let backup = try harness.writeBackup(previous)
 
-        // The temporary directory may be reported with or without its /private prefix: compare the file name.
+        // The temporary directory may be reported with or without its /private prefix.
         #expect {
             try harness.installer.undo(vendor: vendor, product: product)
         } throws: { error in
             switch error {
             case let OverrideFormatError.displayIDMismatch(url):
-                mismatched && url.lastPathComponent == backup.lastPathComponent
+                mismatched && url.resolvingSymlinksInPath() == backup.resolvingSymlinksInPath()
             case let OverrideHistoryError.invalidBackup(url):
-                !mismatched && url.lastPathComponent == backup.lastPathComponent
+                !mismatched && url.resolvingSymlinksInPath() == backup.resolvingSymlinksInPath()
             default:
                 false
             }

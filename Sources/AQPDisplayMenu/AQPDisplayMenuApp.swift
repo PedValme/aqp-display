@@ -49,6 +49,10 @@ final class MenuAppDelegate: NSObject, NSApplicationDelegate {
         model.stopMonitoring()
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        model.isChangingScaleList ? .terminateCancel : .terminateNow
+    }
+
     @objc private nonisolated func didWake(_ notification: Notification) {
         Task { @MainActor in
             MenuModel.shared.scheduleReapply()
@@ -211,7 +215,7 @@ final class MenuModel: ObservableObject {
     }
 
     func confirmScaleListChange(_ displayed: ScaleListChange, for display: DisplayInfo) async {
-        guard case let .confirming(selected, confirmed) = scaleListState,
+        guard case let .confirming(selected, confirmed, _) = scaleListState,
               selected.id == display.id, confirmed == displayed else { return }
         do {
             displays = try provider.displays()
@@ -230,29 +234,33 @@ final class MenuModel: ObservableObject {
                 let message: String
                 switch confirmed.action {
                 case .install:
-                    reason = options?.installReason
+                    reason = options?.blockedReason ?? options?.installReason
                     message = "The scale list for \(live.name) is already up to date."
                 case .undo:
-                    reason = options?.undoError
+                    reason = options?.blockedReason ?? options?.undoError
                     message = "There is no scale list change to undo for \(live.name)."
                 }
                 scaleListState = .result(message: reason ?? message, displayName: live.name, isError: reason != nil)
                 return
             }
             guard latest == confirmed else {
-                scaleListState = .confirming(live, latest)
+                scaleListState = .confirming(live, latest, notice: "The scale list changed. Review it again.")
                 return
             }
             scaleListState = .working(displayName: live.name)
             try await latest.apply(to: live, makeInstaller: scaleListServices.makeInstaller)
+            let matchingDisplays = displays.filter { !$0.isBuiltin && $0.vendor == live.vendor && $0.product == live.product }
             scaleListState = .result(
-                message: "Unplug and replug the cable for \(live.name) to load the scale list.",
+                message: matchingDisplays.count > 1
+                    ? "Unplug and replug the cable for each monitor of this model to load the scale list."
+                    : "Unplug and replug the cable for \(live.name) to load the scale list.",
                 displayName: live.name, isError: false
             )
         } catch let error as OverrideInstallationError where error.isCancelled {
             scaleListState = nil
         } catch {
-            scaleListState = .result(message: error.localizedDescription, displayName: selected.name, isError: true)
+            let message = (error as? OverrideInstallationError)?.displayMessage ?? error.localizedDescription
+            scaleListState = .result(message: message, displayName: selected.name, isError: true)
         }
         refreshScaleListOptions()
     }

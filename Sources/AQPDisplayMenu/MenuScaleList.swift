@@ -4,13 +4,6 @@ import Foundation
 enum ScaleListAction {
     case install, undo
 
-    var title: String {
-        switch self {
-        case .install: "Add More Scales…"
-        case .undo: "Undo Scale List Change…"
-        }
-    }
-
     var confirmTitle: String {
         switch self {
         case .install: "Install"
@@ -19,19 +12,14 @@ enum ScaleListAction {
     }
 }
 
-enum InstalledScaleList: Equatable {
-    case read(DisplayOverride?)
-    case unreadable(String)
-}
-
 struct ScaleListChange: Equatable {
     enum Target: Equatable {
         case install(DisplayOverride)
-        case undo(OverrideBackup)
+        case undo(OverrideBackup, replacesLaterChanges: Bool)
     }
 
     let target: Target
-    let installed: InstalledScaleList
+    let installed: DisplayOverride?
 
     var action: ScaleListAction {
         switch target {
@@ -40,14 +28,64 @@ struct ScaleListChange: Equatable {
         }
     }
 
-    var diff: OverrideDiff? {
-        guard case let .read(current) = installed else { return nil }
+    var diff: OverrideDiff {
+        diff(ignoringVariants: false)
+    }
+
+    private func diff(ignoringVariants: Bool) -> OverrideDiff {
         let entries: [OverrideEntry]
         switch target {
         case let .install(proposed): entries = proposed.entries
-        case let .undo(backup): entries = backup.displayOverride?.entries ?? []
+        case let .undo(backup, _): entries = backup.displayOverride?.entries ?? []
         }
-        return OverrideDiff(installed: current?.entries ?? [], proposed: entries)
+        let previous = installed?.entries ?? []
+        func sizes(_ entries: [OverrideEntry]) -> [OverrideEntry] {
+            entries.map { OverrideEntry(width: $0.width, height: $0.height) }
+        }
+        return ignoringVariants
+            ? OverrideDiff(installed: sizes(previous), proposed: sizes(entries))
+            : OverrideDiff(installed: previous, proposed: entries)
+    }
+
+    private var replacesScaleList: Bool {
+        action == .install && !diff.removed.isEmpty
+    }
+
+    var title: String {
+        switch action {
+        case .install: replacesScaleList ? "Replace Scale List…" : "Add More Scales…"
+        case .undo: "Undo Scale List Change…"
+        }
+    }
+
+    var confirmationLines: [String] {
+        var lines: [String] = []
+        switch target {
+        case .install:
+            if replacesScaleList {
+                lines.append("This replaces the current scale list. Another app may have created it. You can undo this change.")
+            }
+        case let .undo(backup, replacesLaterChanges):
+            lines.append(backup.displayOverride == nil
+                ? "The added scale list will be removed."
+                : "The previous scale list will be restored.")
+            if replacesLaterChanges {
+                lines.append("Any changes made since then will be replaced.")
+            }
+        }
+        let sizes = diff(ignoringVariants: true)
+        let added = sizes.added.count
+        let removed = sizes.removed.count
+        if added > 0 {
+            lines.append("Up to \(added) \(added == 1 ? "size" : "sizes") will be added.")
+        }
+        if removed > 0 {
+            lines.append("\(removed) \(removed == 1 ? "size" : "sizes") will be removed.")
+        }
+        if added == 0 && removed == 0 && !diff.isEmpty {
+            lines.append("The scale list will be updated.")
+        }
+        return lines
     }
 
     @MainActor
@@ -71,6 +109,7 @@ struct ScaleListChange: Equatable {
 }
 
 struct ScaleListOptions {
+    var blockedReason: String?
     var install: ScaleListChange?
     var installReason: String?
     var undo: ScaleListChange?
@@ -85,7 +124,7 @@ struct ScaleListOptions {
 }
 
 enum ScaleListState {
-    case confirming(DisplayInfo, ScaleListChange)
+    case confirming(DisplayInfo, ScaleListChange, notice: String? = nil)
     case working(displayName: String)
     case result(message: String, displayName: String, isError: Bool)
 }
@@ -99,36 +138,25 @@ struct ScaleListServices {
 
     func options(for display: DisplayInfo) -> ScaleListOptions? {
         guard !display.isBuiltin else { return nil }
-        let installed: InstalledScaleList
+        let current: DisplayOverride?
         do {
-            installed = .read(try loadInstalled(display.vendor, display.product))
+            current = try loadInstalled(display.vendor, display.product)
         } catch {
-            installed = .unreadable(error.localizedDescription)
+            return ScaleListOptions(
+                blockedReason: "This monitor already has a scale list that AQP Display can’t read, so it won’t change it."
+            )
         }
 
         var options = ScaleListOptions()
-        do {
-            if let backup = try loadBackup(display.vendor, display.product) {
-                options.undo = ScaleListChange(target: .undo(backup), installed: installed)
-            }
-        } catch {
-            options.undoError = "Could not read undo history: \(error.localizedDescription)"
-        }
-
-        guard let native = nativePixelSize(display) else {
-            options.installReason = "Native pixel size unavailable."
-            return options
-        }
-        switch installed {
-        case let .unreadable(message):
-            options.installReason = "Could not read the installed scale list: \(message)"
-        case let .read(current):
+        var matchesPlan = false
+        if let native = nativePixelSize(display) {
             do {
                 let plan = try OverridePlan(nativeWidth: native.width, nativeHeight: native.height)
                 let proposed = current?.replacingEntries(with: plan.entries)
                     ?? DisplayOverride(vendor: display.vendor, product: display.product, entries: plan.entries)
-                if !OverrideDiff(installed: current?.entries ?? [], proposed: plan.entries).isEmpty {
-                    options.install = ScaleListChange(target: .install(proposed), installed: installed)
+                matchesPlan = OverrideDiff(installed: current?.entries ?? [], proposed: plan.entries).isEmpty
+                if !matchesPlan {
+                    options.install = ScaleListChange(target: .install(proposed), installed: current)
                 }
             } catch {
                 options.installReason = switch error as? OverridePlanError {
@@ -139,6 +167,17 @@ struct ScaleListServices {
                 case nil: "Could not compute the scale list."
                 }
             }
+        } else {
+            options.installReason = "Native pixel size unavailable."
+        }
+        do {
+            if let backup = try loadBackup(display.vendor, display.product) {
+                options.undo = ScaleListChange(
+                    target: .undo(backup, replacesLaterChanges: current != nil && !matchesPlan), installed: current
+                )
+            }
+        } catch {
+            options.undoError = "Could not read undo history: \(error.localizedDescription)"
         }
         return options
     }

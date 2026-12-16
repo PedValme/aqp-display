@@ -249,4 +249,15 @@ public struct OverrideInstallationError: LocalizedError {
     public var errorDescription: String? {
         message.isEmpty ? "Administrator command failed (status \(status))." : message
     }
+
+    public var displayMessage: String {
+        let prefix = #"^(?:[0-9]+:[0-9]+: )?execution error:\s*"#
+        guard let range = message.range(of: prefix, options: .regularExpression) else {
+            return localizedDescription
+        }
+        let detail = String(message[range.upperBound...])
+            .replacingOccurrences(of: #"\s+\(-?[0-9]+\)$"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return detail.isEmpty ? "Administrator command failed (status \(status))." : detail
+    }
 }
