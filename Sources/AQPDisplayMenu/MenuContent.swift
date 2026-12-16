@@ -6,6 +6,10 @@ import SwiftUI
 struct MenuContent: View {
     @ObservedObject var model: MenuModel
 
+    private var orderedDisplays: [DisplayInfo] {
+        model.displays.filter { !$0.isBuiltin } + model.displays.filter(\.isBuiltin)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let message = model.monitoringError {
@@ -20,15 +24,17 @@ struct MenuContent: View {
                 Text(message)
                     .foregroundStyle(.red)
             }
+            scaleListStatus
             if model.displays.isEmpty {
                 Text("No online displays.")
                     .foregroundStyle(.secondary)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        ForEach(model.displays, id: \.id) { display in
+                        ForEach(orderedDisplays, id: \.id) { display in
                             DisplayScaleControls(display: display, options: scaleOptions(for: display),
-                                                 favorites: model.favoritesByDisplay[display.id] ?? []) { size in
+                                                 favorites: model.favoritesByDisplay[display.id] ?? [],
+                                                 scaleList: ScaleListControls(model: model, display: display)) { size in
                                 model.apply(size, to: display)
                             } toggleFavorite: { size in
                                 model.toggleFavorite(size, for: display)
@@ -62,6 +68,7 @@ struct MenuContent: View {
                 }
                 Button("Quit") { NSApplication.shared.terminate(nil) }
                     .keyboardShortcut("q")
+                    .disabled(model.isChangingScaleList)
             }
         }
         .padding(14)
@@ -69,6 +76,86 @@ struct MenuContent: View {
         .onAppear {
             model.refreshFavorites()
             model.refreshLoginItemStatus()
+            model.refreshScaleListOptions()
+        }
+    }
+
+    @ViewBuilder
+    private var scaleListStatus: some View {
+        switch model.scaleListState {
+        case let .working(displayName):
+            ProgressView("Updating the scale list for \(displayName)…")
+                .controlSize(.small)
+        case let .result(message, displayName, isError):
+            VStack(alignment: .leading, spacing: 4) {
+                Text(message)
+                    .foregroundStyle(isError ? Color.red : Color.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Dismiss") { model.dismissScaleListResult() }
+                    .accessibilityLabel("Dismiss scale list message for \(displayName)")
+            }
+        default:
+            EmptyView()
+        }
+    }
+}
+
+private struct ScaleListControls: View {
+    @ObservedObject var model: MenuModel
+    let display: DisplayInfo
+
+    var body: some View {
+        if !display.isBuiltin, case let .confirming(selected, change, notice) = model.scaleListState,
+           selected.id == display.id {
+            confirmation(change, notice: notice)
+                .font(.callout)
+        } else if let reason = model.scaleListOptions[display.id]?.blockedReason {
+            Text(reason)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        } else if let options = model.scaleListOptions[display.id],
+                  options.install != nil || options.undo != nil || options.installReason != nil || options.undoError != nil {
+            VStack(alignment: .leading, spacing: 4) {
+                if let reason = options.installReason {
+                    Text(reason)
+                        .foregroundStyle(.secondary)
+                }
+                if let error = options.undoError {
+                    Text(error)
+                        .foregroundStyle(.secondary)
+                }
+                if let install = options.install { actionButton(install) }
+                if let undo = options.undo { actionButton(undo) }
+            }
+            .font(.callout)
+            .disabled(model.isChangingScaleList)
+        }
+    }
+
+    private func actionButton(_ change: ScaleListChange) -> some View {
+        Button(change.title) { model.requestScaleListChange(change.action, for: display) }
+            .accessibilityLabel("\(change.title) for \(display.name)")
+    }
+
+    private func confirmation(_ change: ScaleListChange, notice: String?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let notice {
+                Text(notice)
+            }
+            ForEach(change.confirmationLines, id: \.self) { line in
+                Text(line)
+            }
+            Text("macOS will ask for an administrator password. Unplug and replug the monitor’s cable afterward.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button(change.action.confirmTitle) {
+                    Task { await model.confirmScaleListChange(change, for: display) }
+                }
+                .accessibilityLabel("\(change.action.confirmTitle) scale list change for \(display.name)")
+                Button("Cancel") { model.cancelScaleListConfirmation() }
+                    .accessibilityLabel("Cancel scale list change for \(display.name)")
+            }
         }
     }
 }
@@ -77,6 +164,7 @@ private struct DisplayScaleControls: View {
     let display: DisplayInfo
     let options: [ScaleOption]
     let favorites: Set<PointsSize>
+    let scaleList: ScaleListControls
     let apply: (PointsSize) -> Void
     let toggleFavorite: (PointsSize) -> Void
 
@@ -167,6 +255,7 @@ private struct DisplayScaleControls: View {
                 .accessibilityLabel("Scale for \(display.name)")
                 .accessibilityValue((pendingSize ?? currentSize)?.description ?? "Unavailable")
             }
+            scaleList
             if options.isEmpty {
                 Text("No scale options available.")
                     .foregroundStyle(.secondary)

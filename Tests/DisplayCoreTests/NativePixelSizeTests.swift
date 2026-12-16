@@ -54,6 +54,13 @@ import Testing
     #expect(detectNativePixelSize(from: [nativeSizeMode(3840, 2160, points: (1920, 1080))]) == nil)
 }
 
+@Test(arguments: [(0.0, false), (90.0, true), (180.0, false), (270.0, true), (-90.0, true), (360.0, false)])
+func overridePanelSizeIgnoresTheCurrentRotation(rotation: Double, isQuarterTurn: Bool) {
+    let panel = PointsSize(width: 2560, height: 1440)
+    let reported = isQuarterTurn ? PointsSize(width: 1440, height: 2560) : panel
+    #expect(unrotatedPanelSize(reported, rotation: rotation) == panel)
+}
+
 private func nativeSizeMode(
     _ width: Int, _ height: Int, points: (width: Int, height: Int)? = nil, isNative: Bool = false
 ) -> NativeSizeMode {
