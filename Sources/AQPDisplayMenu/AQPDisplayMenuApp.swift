@@ -49,10 +49,6 @@ final class MenuAppDelegate: NSObject, NSApplicationDelegate {
         model.stopMonitoring()
     }
 
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        model.isChangingScaleList ? .terminateCancel : .terminateNow
-    }
-
     @objc private nonisolated func didWake(_ notification: Notification) {
         Task { @MainActor in
             MenuModel.shared.scheduleReapply()

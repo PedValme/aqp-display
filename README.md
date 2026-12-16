@@ -115,7 +115,7 @@ apps start with a minimal `PATH`.
   `override install` or `override undo`, with your administrator password.
 
 To remove aqp-display, choose **Undo Scale List Change…** in the menu for each display you changed until the
-option disappears. From the command line, run `override undo` once per install until it says «Nothing to undo».
+option disappears. If the menu says it can't read the monitor's scale list, or from the command line, run `override undo` once per install until it says «Nothing to undo».
 Each undo restores the file that was there before that install or removes the file aqp-display created. It
 replaces any changes another tool made to that file after the last install. Then delete the app,
 `~/.local/bin/aqp-display` and `~/Library/Application Support/aqp-display/`.
