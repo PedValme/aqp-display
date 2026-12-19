@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add **Show 1x Sizes** and remember the chosen variant for saved scales and favorites.
 - Install or undo a finer scale list for an external monitor from the menu bar.
 - Build the scale list for the panel as built when the monitor is rotated.
 - Add an **Open at Login** toggle to the bundled menu-bar app.

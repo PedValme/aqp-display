@@ -75,6 +75,8 @@ show at the top. A **native** mode is sharp because its pixels match the panel's
 size or 1x at its full size. A **scaled** mode renders at another pixel size and is resampled, so it looks a little
 softer.
 
+Turn on **Show 1x Sizes** to choose 1x variants, or use `aqp-display scale <display> <width>x<height> --1x`.
+
 From the command line:
 
 ```sh

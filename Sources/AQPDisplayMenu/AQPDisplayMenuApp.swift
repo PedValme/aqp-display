@@ -79,7 +79,7 @@ final class MenuModel: ObservableObject {
     )
 
     @Published private(set) var displays: [DisplayInfo] = []
-    @Published private(set) var favoritesByDisplay: [CGDirectDisplayID: Set<PointsSize>] = [:]
+    @Published private(set) var favoritesByDisplay: [CGDirectDisplayID: Set<ScaleSelection>] = [:]
     @Published private(set) var errorMessage: String?
     @Published private(set) var favoritesError: String?
     @Published var monitoringError: String?
@@ -174,7 +174,7 @@ final class MenuModel: ObservableObject {
     func refreshFavorites() {
         do {
             let entries = try displays.map { display in
-                (display.id, Set(try favoriteScales.favorites(for: display)))
+                (display.id, try favoriteScales.favoriteSelections(for: display))
             }
             favoritesByDisplay = Dictionary(uniqueKeysWithValues: entries)
             favoritesError = nil
@@ -261,16 +261,16 @@ final class MenuModel: ObservableObject {
         refreshScaleListOptions()
     }
 
-    func toggleFavorite(_ size: PointsSize, for display: DisplayInfo) {
+    func toggleFavorite(_ selection: ScaleSelection, for display: DisplayInfo) {
         do {
-            try favoriteScales.toggle(size, for: display)
+            try favoriteScales.toggle(selection, for: display)
             refreshFavorites()
         } catch {
             favoritesError = "Could not update favorites: \(error.localizedDescription)"
         }
     }
 
-    func apply(_ size: PointsSize, to display: DisplayInfo) {
+    func apply(_ selection: ScaleSelection, to display: DisplayInfo) {
         do {
             displays = try provider.displays()
             guard let live = displays.first(where: {
@@ -279,8 +279,8 @@ final class MenuModel: ObservableObject {
                 errorMessage = "\(display.name) is no longer connected."
                 return
             }
-            guard let option = scaleOptions(for: live).first(where: { $0.size == size }) else {
-                errorMessage = "Scale \(size) is no longer available on \(live.name)."
+            guard let option = selection.option(for: live) else {
+                errorMessage = "Scale \(selection) is no longer available on \(live.name)."
                 return
             }
             let mode = bestMode(for: option, current: live.currentMode)
