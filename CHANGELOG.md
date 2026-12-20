@@ -3,7 +3,8 @@
 ## 0.1.1
 
 - Install with one terminal command, or download `AQP-Display.dmg`, for Apple Silicon.
-- Keep **Open at Login** working after an update (the app is signed by its bundle identifier).
+- Sign the app by its bundle identifier, so **Open at Login** keeps working across later updates. On a Mac that used
+  it with a development build from before 0.1.1 it can still fail (see Known issues in the README).
 - Add **Show 1x Sizes** and remember the chosen variant for saved scales and favorites.
 - Install or undo a finer scale list for an external monitor from the menu bar.
 - Build the scale list for the panel as built when the monitor is rotated.
@@ -22,4 +23,5 @@ First public release.
 - `ddc get|set` and `input` over DDC/CI on Apple Silicon, with confirmation or `--yes`; power-mode writes also need
   `--allow-power`.
 - Identical monitors (no EDID serial, or the same one) keep separate settings and are addressed over DDC by port.
+  A pair where only one monitor reports no serial is not yet handled (see Known issues in the README).
 - macOS 14 or later, Apple Silicon only.

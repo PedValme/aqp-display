@@ -1,0 +1,49 @@
+name: Bug or monitor report
+description: Something does not work, or a report of how aqp-display behaves with your monitor.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Reports from monitors, adapters and macOS versions not yet tested help the most.
+        Remove serial numbers from anything you paste.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+  - type: input
+    id: mac
+    attributes:
+      label: Mac model and macOS version
+      placeholder: Mac mini M2, macOS 15.3
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: aqp-display version and how you installed it
+      placeholder: 0.1.1, one-command installer / Homebrew / disk image / built from source
+    validations:
+      required: true
+  - type: input
+    id: monitor
+    attributes:
+      label: Monitor model and how it is connected
+      placeholder: Dell U2723QE over USB-C; LG 34GN850 over HDMI through a dock
+    validations:
+      required: true
+  - type: textarea
+    id: list
+    attributes:
+      label: Output of `~/.local/bin/aqp-display list`
+      description: And, for a scale list problem, `aqp-display override show <display>`. Remove serial numbers.
+      render: text
