@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+/bin/bash -n install.sh
+if command -v shellcheck >/dev/null 2>&1; then
+  shellcheck install.sh
+fi
+/bin/bash scripts/test-install.sh
+
 swift build
 
 # SwiftPM sometimes fails to resolve Swift Testing's macro plugin ("plugin for module 'TestingMacros' not found"):

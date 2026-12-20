@@ -23,7 +23,9 @@
       <p>AQP Display adds fine HiDPI scales for 1440p, ultrawide and other monitors macOS offers few sharp sizes for. Pick and save favorite
         sizes in the menu bar, or switch a shared monitor’s input between your Mac and PC over DDC. The CLI lets you
         automate both, for example with a Stream Deck.</p>
-      <a class="download" href="https://github.com/PedValme/aqp-display/releases/latest/download/AQP-Display.dmg">Download for macOS (Apple Silicon)</a>
+      <p>Paste this command into Terminal to install and open AQP Display.</p>
+      <pre><code>curl -fsSL https://raw.githubusercontent.com/PedValme/aqp-display/main/install.sh | bash</code></pre>
+      <a class="download" href="https://github.com/PedValme/aqp-display/releases/latest/download/AQP-Display.dmg">Download the disk image instead</a>
       <p class="requirements">Requires Apple Silicon and macOS 14 or later. Tested on macOS 27.</p>
     </section>
 
@@ -36,13 +38,11 @@
 
     <div class="install">
       <section>
-        <h2>Install</h2>
-        <p>Open the downloaded disk image and drag <strong>AQP Display</strong> to <strong>Applications</strong>,
-          or install the same app with Homebrew.</p>
-        <pre><code>brew install --cask pedvalme/tap/aqp-display</code></pre>
+        <h2>Install from the disk image</h2>
+        <p>Open the disk image and drag <strong>AQP Display</strong> to <strong>Applications</strong>.</p>
       </section>
       <section>
-        <h2>First open</h2>
+        <h2>First open after a disk image install</h2>
         <ol>
           <li>Launch AQP Display from Applications. macOS will block it on first open.</li>
           <li>Go to <strong>System Settings → Privacy &amp; Security</strong> and click <strong>Open Anyway</strong>.</li>

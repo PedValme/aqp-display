@@ -50,6 +50,9 @@ ln -s /Applications "$staging/dmg/Applications"
 hdiutil create -format UDZO -volname 'AQP Display' -srcfolder "$staging/dmg" "$staging/assets/AQP-Display.dmg"
 codesign --sign - --identifier com.aqpintelligence.display.dmg "$staging/assets/AQP-Display.dmg"
 
+COPYFILE_DISABLE=1 tar -czf "$staging/assets/AQP-Display-app-arm64.tar.gz" \
+  --uid 0 --gid 0 --uname root --gname wheel -C "$staging/dmg" 'AQP Display.app'
+
 install -m 755 "$bin_dir/aqp-display" "$staging/cli/aqp-display"
 codesign --force --sign - "$staging/cli/aqp-display"
 COPYFILE_DISABLE=1 tar -czf "$staging/assets/aqp-display-cli-arm64.tar.gz" \
@@ -57,12 +60,12 @@ COPYFILE_DISABLE=1 tar -czf "$staging/assets/aqp-display-cli-arm64.tar.gz" \
 
 (
   cd "$staging/assets"
-  shasum -a 256 AQP-Display.dmg aqp-display-cli-arm64.tar.gz > SHA256SUMS
+  shasum -a 256 AQP-Display.dmg AQP-Display-app-arm64.tar.gz aqp-display-cli-arm64.tar.gz > SHA256SUMS
 )
 rm -rf build/release
 mkdir build/release
 mv -f "$staging/assets/"* build/release/
 
 printf '\nRelease assets are in build/release/. To publish from the repository root, run:\n'
-printf 'gh release create v%s build/release/AQP-Display.dmg build/release/aqp-display-cli-arm64.tar.gz build/release/SHA256SUMS --target %s --generate-notes\n' \
+printf 'gh release create v%s build/release/AQP-Display.dmg build/release/AQP-Display-app-arm64.tar.gz build/release/aqp-display-cli-arm64.tar.gz build/release/SHA256SUMS --target %s --generate-notes\n' \
   "$version" "$commit"
