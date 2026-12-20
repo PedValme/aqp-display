@@ -26,6 +26,54 @@ import Testing
     #expect(currentScale.modes.map(\.ioDisplayModeID) == [2, 4])
 }
 
+@Test func showing1xAddsRowsBesideHiDPIAndMarksOnlyTheCurrentVariant() {
+    let sharp = testMode(1, 1080, 1920)
+    let low = testMode(2, 1080, 1920, scale: 1)
+    let native = testMode(3, 1440, 2560, scale: 1)
+    let otherRatio = testMode(4, 1024, 1280, scale: 1)
+    let unusable = testMode(5, 900, 1600, scale: 1, usable: false)
+    let display = testDisplay(current: low, modes: [sharp, low, native, otherRatio, unusable])
+
+    let hidden = scaleOptions(for: display)
+    #expect(hidden.map(\.label) == ["1080x1920", "1440x2560 · 1x"])
+    #expect(hidden.filter { $0.selection.matches(display.currentMode) }.isEmpty)
+
+    let shown = scaleOptions(for: display, show1xSizes: true)
+    // A 1x mode of another aspect ratio would stretch or letterbox the picture, so it stays out.
+    #expect(shown.map(\.label) == ["1080x1920", "1080x1920 · 1x", "1440x2560 · 1x"])
+    #expect(shown.filter { $0.selection.matches(display.currentMode) }.map(\.label) == ["1080x1920 · 1x"])
+}
+
+@Test func choosing1xSavesAndReappliesTheVariantAcrossDisplayIDs() throws {
+    try withPreferences { preferences in
+        let sharp = testMode(1, 1080, 1920)
+        let low = testMode(2, 1080, 1920, scale: 1)
+        let modes = [sharp, low]
+        let connected = testDisplay(id: 1, current: sharp, modes: modes)
+        let reconnected = testDisplay(id: 2, current: sharp, modes: modes)
+        let other = testDisplay(id: 3, serial: 2)
+        let otherSize = PointsSize(width: 1920, height: 1080)
+        let switcher = FakeModeSwitcher()
+        let row = try #require(scaleOptions(for: connected, show1xSizes: true).first { !$0.isHiDPI })
+
+        try preferences.save(otherSize, for: other)
+        try applyScale(bestMode(for: row, current: connected.currentMode), to: connected,
+                       preferences: preferences, switcher: switcher)
+        #expect(try preferences.savedSelection(for: reconnected) == row.selection)
+        #expect(try preferences.savedScale(for: other) == otherSize)
+
+        _ = reapply(displays: [reconnected], preferences: preferences, switcher: switcher)
+        _ = reapply(displays: [testDisplay(id: 2, current: low, modes: modes)],
+                    preferences: preferences, switcher: switcher)
+        #expect(switcher.calls == [.init(display: 1, modeID: 2), .init(display: 2, modeID: 2)])
+
+        try applyScale(sharp, to: connected, preferences: preferences, switcher: switcher)
+        _ = reapply(displays: [testDisplay(id: 2, current: low, modes: modes)],
+                    preferences: preferences, switcher: switcher)
+        #expect(switcher.calls.suffix(2) == [.init(display: 1, modeID: 1), .init(display: 2, modeID: 1)])
+    }
+}
+
 @Test func classifiesTheCurrentModeAndTheModeEachOptionWouldApply() throws {
     let nativePixelSize = PointsSize(width: 3840, height: 2160)
     let native = testMode(1, 1920, 1080, at: 60)

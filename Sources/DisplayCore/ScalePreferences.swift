@@ -7,29 +7,33 @@ public struct ScalePreferences {
         URL.applicationSupportDirectory.appending(path: "aqp-display/preferences.json")
     }
 
-    private let file: ScaleFile<PointsSize>
+    private let file: ScaleFile<ScaleSelection>
 
     public init(url: URL = ScalePreferences.defaultURL) {
         file = ScaleFile(url: url)
     }
 
     public func savedScale(for display: DisplayInfo) throws -> PointsSize? {
+        try savedSelection(for: display)?.size
+    }
+
+    public func savedSelection(for display: DisplayInfo) throws -> ScaleSelection? {
         try file.load()[display.preferenceKey]
     }
 
     public func save(_ size: PointsSize, for display: DisplayInfo) throws {
-        try save(size, for: display, applying: {})
+        try save(ScaleSelection(size: size), for: display, applying: {})
     }
 
-    func save(_ size: PointsSize, for display: DisplayInfo, applying change: () throws -> Void) throws {
+    func save(_ selection: ScaleSelection, for display: DisplayInfo, applying change: () throws -> Void) throws {
         try file.withLock(creating: true) {
             var scales = try file.load()
-            scales[display.preferenceKey] = size
+            scales[display.preferenceKey] = selection
             try file.replace(scales, beforeReplacing: change)
         }
     }
 
-    func withSavedScales<T>(dryRun: Bool, _ action: ([String: PointsSize]) -> T) throws -> T {
+    func withSavedScales<T>(dryRun: Bool, _ action: ([String: ScaleSelection]) -> T) throws -> T {
         if dryRun { return action(try file.load()) }
         return try file.withLock(creating: false) { action(try file.load()) }
     }

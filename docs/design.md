@@ -24,9 +24,12 @@ A macOS menu-bar app and CLI for HiDPI scaling and the monitor input switch on A
 ## Design
 - **Form.** A native menu-bar app (SwiftUI `MenuBarExtra`) plus the CLI `aqp-display`, both on the `DisplayCore`
   library.
-- **Scaling.** `aqp-display override show|plan|install|undo` writes the scale list only when it changes, through the
-  macOS administrator prompt, keeping other plist keys, warning before removing scales, with backups and an undo
-  history in `~/Library/Application Support/aqp-display/overrides/`. Modes switch with
+- **Scaling.** The menu lists external displays first and offers **Add More Scales…** using the same default plan as
+  `aqp-display override install`. It offers undo when a valid backup exists. Inline confirmations show the entry
+  counts and ask the user to unplug and replug the monitor's cable afterward. The menu checks the plan and installed
+  list again at confirmation and keeps progress and the result when the administrator prompt closes the window.
+  The menu and `aqp-display override show|plan|install|undo` share the installer, which preserves other plist keys
+  and keeps undo history in `~/Library/Application Support/aqp-display/overrides/`. Modes switch with
   `CGConfigureDisplayWithDisplayMode`; the menu shows the scales as "looks like" widths with a slider and a list, the
   CLI takes `scale <display> <width>`. The chosen mode is remembered per display and re-applied at launch, after a
   reconnect or wake.
@@ -38,7 +41,7 @@ A macOS menu-bar app and CLI for HiDPI scaling and the monitor input switch on A
 - **Install.** Built locally, signed ad hoc: the CLI with `scripts/install-cli.sh`, the menu app with
   `scripts/bundle-app.sh`.
 - **Check.** `./check`: `swift build` + `swift test`, with unit tests for the plist encoding, the scale list, mode
-  choice and DDC framing. Hardware calls sit behind protocols, so tests do not touch a screen.
+  choice, menu override confirmation and DDC framing. Hardware calls sit behind protocols, so tests do not touch a screen.
 
 ## Risks
 - Private APIs can change with a macOS update. `IOAVService*` (DDC) and `CoreDisplay_DisplayCreateInfoDictionary`

@@ -6,7 +6,7 @@ public func applyScale(
     preferences: ScalePreferences,
     switcher: any ModeSwitcher
 ) throws {
-    try preferences.save(mode.pointsSize, for: display) {
+    try preferences.save(mode.scaleSelection, for: display) {
         try switcher.setMode(display: display.id, modeID: mode.ioDisplayModeID)
     }
 }
@@ -41,23 +41,23 @@ public func reapply(
 
 private func performReapply(
     displays: [DisplayInfo],
-    saved: [String: PointsSize],
+    saved: [String: ScaleSelection],
     switcher: any ModeSwitcher,
     dryRun: Bool
 ) -> ReapplyReport {
     var report = ReapplyReport()
     for display in displays {
         let label = "\(display.id) \(display.name)"
-        guard let size = saved[display.preferenceKey] else {
+        guard let selection = saved[display.preferenceKey] else {
             report.lines.append("\(label): no saved scale.")
             continue
         }
-        guard display.currentMode?.pointsSize != size else {
-            report.lines.append("\(label): already at \(size).")
+        guard !selection.matches(display.currentMode) else {
+            report.lines.append("\(label): already at \(selection).")
             continue
         }
-        guard let option = scaleOptions(for: display).first(where: { $0.size == size }) else {
-            report.lines.append("\(label): saved scale \(size) is unavailable.")
+        guard let option = selection.option(for: display) else {
+            report.lines.append("\(label): saved scale \(selection) is unavailable.")
             continue
         }
 
@@ -71,7 +71,7 @@ private func performReapply(
             try switcher.setMode(display: display.id, modeID: mode.ioDisplayModeID)
             report.lines.append("\(label): switched to \(description).")
         } catch {
-            report.lines.append("\(label): could not switch to \(size): \(error.localizedDescription)")
+            report.lines.append("\(label): could not switch to \(selection): \(error.localizedDescription)")
             report.hadErrors = true
         }
     }

@@ -22,6 +22,12 @@ func detectNativePixelSize(from modes: [NativeSizeMode]) -> PointsSize? {
         .max { Double($0.width) * Double($0.height) < Double($1.width) * Double($1.height) }
 }
 
+/// Modes are reported as rotated, but a display override describes the panel as built, so undo a quarter turn.
+func unrotatedPanelSize(_ size: PointsSize, rotation: Double) -> PointsSize {
+    let turns = Int((rotation / 90).rounded())
+    return turns.isMultiple(of: 2) ? size : PointsSize(width: size.height, height: size.width)
+}
+
 public struct CoreGraphicsDisplayProvider: DisplayProvider {
     public init() {}
 
@@ -29,8 +35,10 @@ public struct CoreGraphicsDisplayProvider: DisplayProvider {
         CGDisplayCopyDisplayMode(display).map(DisplayModeInfo.init)
     }
 
+    /// The panel's native size for a display override, whatever the display's current rotation.
     public func nativePixelSize(for display: DisplayInfo) -> (width: UInt32, height: UInt32)? {
-        let size = display.nativePixelSize ?? Self.nativePixelSize(modes: displayModes(for: display.id))
+        let size = (display.nativePixelSize ?? Self.nativePixelSize(modes: displayModes(for: display.id)))
+            .map { unrotatedPanelSize($0, rotation: CGDisplayRotation(display.id)) }
         guard let size, let width = UInt32(exactly: size.width), let height = UInt32(exactly: size.height)
         else { return nil }
         return (width, height)

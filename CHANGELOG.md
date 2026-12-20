@@ -2,7 +2,11 @@
 
 ## 0.1.1
 
-- Add a downloadable `AQP-Display.dmg` for Apple Silicon.
+- Install with one terminal command, or download `AQP-Display.dmg`, for Apple Silicon.
+- Keep **Open at Login** working after an update (the app is signed by its bundle identifier).
+- Add **Show 1x Sizes** and remember the chosen variant for saved scales and favorites.
+- Install or undo a finer scale list for an external monitor from the menu bar.
+- Build the scale list for the panel as built when the monitor is rotated.
 - Add an **Open at Login** toggle to the bundled menu-bar app.
 - Re-apply saved display scales when the menu-bar app launches.
 

@@ -61,7 +61,50 @@ import Testing
         let display = ddcTestDisplay(serial: 12345678, location: "IOService:/arm-io/dispext0@1000000")
 
         #expect(try ScalePreferences(url: preferencesURL).savedScale(for: display) == PointsSize(width: 1920, height: 1080))
+        #expect(try ScalePreferences(url: preferencesURL).savedSelection(for: display)?.isHiDPI == nil)
         #expect(try FavoriteScales(url: favoritesURL).favorites(for: display) == [PointsSize(width: 1280, height: 720)])
+    }
+}
+
+@Test func favoritesKeepVariantsSeparateAndLegacyReadersKeepOtherDisplays() throws {
+    try withFavoriteTestDirectory { directory in
+        let low = testMode(1, 1080, 1920, scale: 1)
+        let sharp = testMode(2, 1080, 1920)
+        let display = testDisplay(modes: [low, sharp])
+        let other = testDisplay(serial: 2)
+        let url = directory.appending(path: "favorites.json")
+        let favorites = FavoriteScales(url: url)
+
+        try favorites.add(sharp.pointsSize, for: display)
+        try favorites.add(sharp.pointsSize, for: other)
+        #expect(try favorites.favoriteSelections(for: display) == [sharp.scaleSelection])
+        try favorites.toggle(low.scaleSelection, for: display)
+        let reopened = FavoriteScales(url: url)
+        #expect(try reopened.favoriteSelections(for: display) == [sharp.scaleSelection, low.scaleSelection])
+
+        let oldReader = ScaleFile<Set<PointsSize>>(url: url)
+        #expect(try oldReader.load() == [display.preferenceKey: [low.pointsSize], other.preferenceKey: [sharp.pointsSize]])
+        try reopened.toggle(sharp.scaleSelection, for: display)
+        #expect(try reopened.favoriteSelections(for: display) == [low.scaleSelection])
+        #expect(scaleOptions(for: display).allSatisfy { $0.selection != low.scaleSelection })
+        #expect(low.scaleSelection.option(for: display)?.modes.map(\.ioDisplayModeID) == [1])
+        try reopened.toggle(low.scaleSelection, for: display)
+        #expect(try reopened.favoriteSelections(for: display).isEmpty)
+    }
+}
+
+@Test func newPreferencesCanBeReadByTheSizeOnlyDecoder() throws {
+    try withFavoriteTestDirectory { directory in
+        let url = directory.appending(path: "preferences.json")
+        let display = testDisplay()
+        let other = testDisplay(serial: 2)
+        let low = testMode(1, 1080, 1920, scale: 1)
+        let preferences = ScalePreferences(url: url)
+        try preferences.save(low.pointsSize, for: other)
+        try preferences.save(low.scaleSelection, for: display, applying: {})
+
+        let legacy = try ScaleFile<PointsSize>(url: url).load()
+        #expect(legacy == [display.preferenceKey: low.pointsSize, other.preferenceKey: low.pointsSize])
     }
 }
 

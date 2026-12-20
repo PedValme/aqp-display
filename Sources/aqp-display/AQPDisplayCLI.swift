@@ -5,7 +5,7 @@ import Foundation
 private let usage = """
 Usage: aqp-display list [--json]
        aqp-display scales <display> [--json]
-       aqp-display scale <display> <width>[x<height>] [--dry-run]
+       aqp-display scale <display> <width>[x<height>] [--1x] [--dry-run]
        aqp-display favorites <display>
        aqp-display favorite add <display> <width>[x<height>]
        aqp-display favorite remove <display> <width>[x<height>]
@@ -118,20 +118,26 @@ private func run(_ arguments: [String]) throws {
     case "scales" where arguments.count == 2 || (arguments.count == 3 && arguments.last == "--json"):
         let display = try selectDisplay(arguments[1], from: provider.displays())
         print(try scalesOutput(for: display, json: arguments.count == 3))
-    case "scale" where arguments.count == 3 || (arguments.count == 4 && arguments.last == "--dry-run"):
+    case "scale" where arguments.count >= 3:
+        let flags = Set(arguments.dropFirst(3))
+        guard flags.isSubset(of: ["--1x", "--dry-run"]), flags.count == arguments.count - 3 else {
+            fail(usage, status: EX_USAGE)
+        }
+        let use1x = flags.contains("--1x")
         let request = try ScaleRequest(arguments[2])
         let display = try selectDisplay(arguments[1], from: provider.displays())
-        let option = try request.select(from: scaleOptions(for: display))
+        let options = scaleOptions(for: display, show1xSizes: use1x)
+        let option = try request.select(from: use1x ? options.filter { !$0.isHiDPI } : options)
         let mode = bestMode(for: option, current: display.currentMode)
         print("Selected: \(DisplayListFormatter.modeText(mode)), mode ID \(mode.ioDisplayModeID)")
-        if arguments.count == 4 { return }
+        if flags.contains("--dry-run") { return }
 
         try applyScale(mode, to: display, preferences: ScalePreferences(), switcher: CoreGraphicsModeSwitcher())
         guard let current = provider.currentMode(for: display.id) else {
             fail("Could not read the current mode for \(display.name).", status: 1)
         }
         print("Current: \(DisplayListFormatter.modeText(current)), mode ID \(current.ioDisplayModeID)")
-        if current.pointsSize != mode.pointsSize {
+        if !option.selection.matches(current) {
             fail("\(display.name) did not report the requested scale.", status: 1)
         }
     case "reapply" where arguments == ["reapply"] || arguments == ["reapply", "--dry-run"]:
