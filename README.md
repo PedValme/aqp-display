@@ -8,6 +8,13 @@ panels. aqp-display writes a finer scale list for your monitor, lets you pick an
 the command line, remembers the choice per display, and switches the monitor's input over DDC/CI, so a script or a
 Stream Deck button can move a shared monitor between your Mac and another computer.
 
+<p align="center">
+  <picture>
+    <source srcset="site/screenshot-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="site/screenshot.png" width="340" alt="AQP Display's menu: the current scale of an external monitor, a favorite, a slider and the list of scales">
+  </picture>
+</p>
+
 ## Who it is for
 - Apple Silicon Macs with an external monitor where macOS shows too few sizes, or only blurry ones.
 - Mac + PC desks that share one monitor and want to switch its input without the monitor's buttons.
@@ -51,7 +58,7 @@ your displays.
 
 ### Homebrew
 
-Once the formula is available in the tap, install it and copy the app to Applications as shown in the caveats.
+Install the formula from the tap and copy the app to Applications, as its caveats also show.
 
 ```sh
 brew install pedvalme/tap/aqp-display
@@ -190,8 +197,23 @@ to that file after the last install. If you used the one-command installer, fini
 [uninstall command](#one-command); otherwise delete the app, `~/.local/bin/aqp-display` and
 `~/Library/Application Support/aqp-display/`.
 
+## Known issues
+Open bugs are tracked in [issues labelled `bug`](https://github.com/PedValme/aqp-display/issues?q=is%3Aissue+is%3Aopen+label%3Abug).
+The ones you are most likely to meet:
+- **Open at Login after an update.** On a Mac that turned on **Open at Login** with a development build from
+  before 0.1.1, macOS can keep that copy's code-signing requirement, and turning it on again after an update fails
+  with «invalid parameter». Installs that started with 0.1.1 are not affected (0.1.0 had no Open at Login). Restarting the Mac is untested; please report whether it clears it.
+- **Two monitors of the same model where one reports no EDID serial.** If aqp-display cannot read the EDID of the
+  monitor without a serial, a DDC write meant for it can reach the other one. Until this is fixed, avoid DDC writes
+  (`input`, `ddc set`) on such a pair.
+- **Undo replaces later edits by other tools.** `override undo` restores the file from before the last install,
+  replacing changes another tool made after that install (the replaced file is kept under `undone/`).
+- Tested only on macOS 27 with a few monitors. If something does not work with yours, please open an issue with the
+  monitor model and how it is connected.
+
 ## Contributing
-Issues and pull requests are welcome. `./check` must pass. The design is in [docs/design.md](docs/design.md) and the
+Issues and pull requests are welcome. Reports from monitors, adapters and macOS versions not yet tested are especially
+useful: the issue form asks for what is needed to reproduce. `./check` must pass, and it runs on every pull request. The design is in [docs/design.md](docs/design.md) and the
 technical decisions in [docs/decisions/](docs/decisions/README.md). Report security problems privately, as
 [SECURITY.md](SECURITY.md) explains.
 
