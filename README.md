@@ -36,11 +36,21 @@ macOS's default `PATH` omits `~/.local/bin`. Add it to `PATH` or call `~/.local/
 
 Copy `build/AQP Display.app` to `/Applications` if you like. An app you build yourself usually opens without a warning;
 if macOS blocks it, use **System Settings → Privacy & Security → Open Anyway**.
-Launch the `.app` bundle, preferably from `/Applications`, and enable **Open at Login** in the menu to start it when you log in.
+Launch the `.app` bundle, preferably from `/Applications`, and enable **Open at Login** in the menu to start it
+when you log in.
 
 ## Getting more scales: the display override
 macOS reads a monitor's list of sizes from a system "display override" file under
-`/Library/Displays/Contents/Resources/Overrides/`. aqp-display can write one for your monitor:
+`/Library/Displays/Contents/Resources/Overrides/`.
+
+In the menu bar, find your external monitor and choose **Add More Scales…** or **Replace Scale List…** below its
+slider. Review the sizes that will be added or removed, then choose **Install** and enter your administrator
+password. Select **Undo Scale List Change…** to restore the previous list when a backup is available.
+
+**After an install or undo, unplug and replug the monitor's cable.** macOS reads the list on reconnect.
+Turning the monitor off and on with its remote or power button is often not enough.
+
+From the command line:
 
 ```sh
 aqp-display list                       # your displays, their IDs and current mode
@@ -50,22 +60,22 @@ aqp-display override install <display> # write it (asks for your administrator p
 aqp-display override undo <display>    # restore the previous file
 ```
 
-The default plan keeps the panel's aspect ratio. It offers 1x sizes every 32 pixels from half the panel's width up to
-its native width, and, every 64 pixels from the native width up to twice it, each size both 1x and HiDPI (a HiDPI
-entry of width W looks like W/2). `--min`, `--max`, `--step`, `--hidpi-from` and `--hidpi-step` change it. With
+The menu and CLI use the same default plan, which keeps the panel's aspect ratio. Below the native width, it
+offers 1x sizes every 32 pixels starting at half the panel's width. From the native width up to twice that
+width, it offers both 1x and HiDPI sizes every 64 pixels. A HiDPI entry of width W looks like W/2.
+`--min`, `--max`, `--step`, `--hidpi-from` and `--hidpi-step` change the plan. With
 `plan`, `--out FILE` writes the plan to a file; with `install`, it writes that file before asking to install.
 
-Every install keeps a backup in `~/Library/Application Support/aqp-display/overrides/`, and `override undo` puts the
-previous file back. Install and undo are the only steps that run with administrator rights.
-
-**macOS rereads an override only when the display reconnects.** After installing, unplug and replug the monitor's
-cable (switching it off and on with its remote or button is often not enough).
+Every install keeps a backup in `~/Library/Application Support/aqp-display/overrides/`. Install and undo are the
+only steps that run with administrator rights.
 
 ## Choosing a scale
 From the menu bar: click a display's size, or use its slider. Right-click a size to mark it as a favorite; favorites
 show at the top. A **native** mode is sharp because its pixels match the panel's. It uses HiDPI at half the panel's
 size or 1x at its full size. A **scaled** mode renders at another pixel size and is resampled, so it looks a little
 softer.
+
+Turn on **Show 1x Sizes** to choose 1x variants, or use `aqp-display scale <display> <width>x<height> --1x`.
 
 From the command line:
 
@@ -106,8 +116,9 @@ apps start with a minimal `PATH`.
 - `/Library/Displays/Contents/Resources/Overrides/DisplayVendorID-<vid>/DisplayProductID-<pid>`: only on
   `override install` or `override undo`, with your administrator password.
 
-To remove aqp-display, run `override undo` on each display you changed, once per install, until it says «Nothing to
-undo». Each undo restores the file that was there before that install or removes the file aqp-display created. It
+To remove aqp-display, choose **Undo Scale List Change…** in the menu for each display you changed until the
+option disappears. If the menu says it can't read the monitor's scale list, or from the command line, run `override undo` once per install until it says «Nothing to undo».
+Each undo restores the file that was there before that install or removes the file aqp-display created. It
 replaces any changes another tool made to that file after the last install. Then delete the app,
 `~/.local/bin/aqp-display` and `~/Library/Application Support/aqp-display/`.
 

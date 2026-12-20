@@ -5,6 +5,11 @@ import SwiftUI
 
 struct MenuContent: View {
     @ObservedObject var model: MenuModel
+    @AppStorage("show1xSizes") private var show1xSizes = false
+
+    private var orderedDisplays: [DisplayInfo] {
+        model.displays.filter { !$0.isBuiltin } + model.displays.filter(\.isBuiltin)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -20,18 +25,20 @@ struct MenuContent: View {
                 Text(message)
                     .foregroundStyle(.red)
             }
+            scaleListStatus
             if model.displays.isEmpty {
                 Text("No online displays.")
                     .foregroundStyle(.secondary)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        ForEach(model.displays, id: \.id) { display in
-                            DisplayScaleControls(display: display, options: scaleOptions(for: display),
-                                                 favorites: model.favoritesByDisplay[display.id] ?? []) { size in
-                                model.apply(size, to: display)
-                            } toggleFavorite: { size in
-                                model.toggleFavorite(size, for: display)
+                        ForEach(orderedDisplays, id: \.id) { display in
+                            DisplayScaleControls(display: display, show1xSizes: show1xSizes,
+                                                 favorites: model.favoritesByDisplay[display.id] ?? [],
+                                                 scaleList: ScaleListControls(model: model, display: display)) { selection in
+                                model.apply(selection, to: display)
+                            } toggleFavorite: { selection in
+                                model.toggleFavorite(selection, for: display)
                             }
                             Divider()
                         }
@@ -58,10 +65,12 @@ struct MenuContent: View {
                         get: { model.loginItemStatus == .enabled },
                         set: { model.setOpenAtLogin($0) }
                     ))
-                    Spacer()
                 }
+                Toggle("Show 1x Sizes", isOn: $show1xSizes)
+                Spacer()
                 Button("Quit") { NSApplication.shared.terminate(nil) }
                     .keyboardShortcut("q")
+                    .disabled(model.isChangingScaleList)
             }
         }
         .padding(14)
@@ -69,34 +78,111 @@ struct MenuContent: View {
         .onAppear {
             model.refreshFavorites()
             model.refreshLoginItemStatus()
+            model.refreshScaleListOptions()
+        }
+    }
+
+    @ViewBuilder
+    private var scaleListStatus: some View {
+        switch model.scaleListState {
+        case let .working(displayName):
+            ProgressView("Updating the scale list for \(displayName)…")
+                .controlSize(.small)
+        case let .result(message, displayName, isError):
+            VStack(alignment: .leading, spacing: 4) {
+                Text(message)
+                    .foregroundStyle(isError ? Color.red : Color.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Dismiss") { model.dismissScaleListResult() }
+                    .accessibilityLabel("Dismiss scale list message for \(displayName)")
+            }
+        default:
+            EmptyView()
+        }
+    }
+}
+
+private struct ScaleListControls: View {
+    @ObservedObject var model: MenuModel
+    let display: DisplayInfo
+
+    var body: some View {
+        if !display.isBuiltin, case let .confirming(selected, change, notice) = model.scaleListState,
+           selected.id == display.id {
+            confirmation(change, notice: notice)
+                .font(.callout)
+        } else if let reason = model.scaleListOptions[display.id]?.blockedReason {
+            Text(reason)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        } else if let options = model.scaleListOptions[display.id],
+                  options.install != nil || options.undo != nil || options.installReason != nil || options.undoError != nil {
+            VStack(alignment: .leading, spacing: 4) {
+                if let reason = options.installReason {
+                    Text(reason)
+                        .foregroundStyle(.secondary)
+                }
+                if let error = options.undoError {
+                    Text(error)
+                        .foregroundStyle(.secondary)
+                }
+                if let install = options.install { actionButton(install) }
+                if let undo = options.undo { actionButton(undo) }
+            }
+            .font(.callout)
+            .disabled(model.isChangingScaleList)
+        }
+    }
+
+    private func actionButton(_ change: ScaleListChange) -> some View {
+        Button(change.title) { model.requestScaleListChange(change.action, for: display) }
+            .accessibilityLabel("\(change.title) for \(display.name)")
+    }
+
+    private func confirmation(_ change: ScaleListChange, notice: String?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let notice {
+                Text(notice)
+            }
+            ForEach(change.confirmationLines, id: \.self) { line in
+                Text(line)
+            }
+            Text("macOS will ask for an administrator password. Unplug and replug the monitor’s cable afterward.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button(change.action.confirmTitle) {
+                    Task { await model.confirmScaleListChange(change, for: display) }
+                }
+                .accessibilityLabel("\(change.action.confirmTitle) scale list change for \(display.name)")
+                Button("Cancel") { model.cancelScaleListConfirmation() }
+                    .accessibilityLabel("Cancel scale list change for \(display.name)")
+            }
         }
     }
 }
 
 private struct DisplayScaleControls: View {
     let display: DisplayInfo
-    let options: [ScaleOption]
-    let favorites: Set<PointsSize>
-    let apply: (PointsSize) -> Void
-    let toggleFavorite: (PointsSize) -> Void
+    let show1xSizes: Bool
+    let favorites: Set<ScaleSelection>
+    let scaleList: ScaleListControls
+    let apply: (ScaleSelection) -> Void
+    let toggleFavorite: (ScaleSelection) -> Void
 
     // Use the property wrapper, which also works without the SwiftUI macro plugin.
-    private typealias SliderState = State<PointsSize?>
-    @SliderState private var pendingSize: PointsSize?
+    private typealias SliderState = State<ScaleSelection?>
+    @SliderState private var pendingScale: ScaleSelection?
 
-    private var currentSize: PointsSize? { display.currentMode?.pointsSize }
+    private var currentScale: ScaleSelection? { display.currentMode?.scaleSelection }
 
-    private func label(for size: PointsSize) -> String {
-        options.first { $0.size == size }?.label ?? size.description
-    }
-
-    private var sliderPosition: Binding<Double> {
+    private func sliderPosition(in options: [ScaleOption]) -> Binding<Double> {
         Binding(
             get: {
-                if let index = options.firstIndex(where: { $0.size == (pendingSize ?? currentSize) }) {
+                if let index = options.firstIndex(where: { $0.selection == (pendingScale ?? currentScale) }) {
                     return Double(index)
                 }
-                guard let currentSize else { return 0 }
+                guard let currentSize = currentScale?.size else { return 0 }
                 let nearest = options.indices.min { left, right in
                     abs(options[left].pointsWidth - currentSize.width) < abs(options[right].pointsWidth - currentSize.width)
                 }
@@ -104,7 +190,7 @@ private struct DisplayScaleControls: View {
             },
             set: { position in
                 let index = Int(position.rounded())
-                if options.indices.contains(index) { pendingSize = options[index].size }
+                if options.indices.contains(index) { pendingScale = options[index].selection }
             }
         )
     }
@@ -113,34 +199,36 @@ private struct DisplayScaleControls: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(display.name)
                 .font(.headline)
-            if let pendingSize, pendingSize != currentSize {
+            if let pendingScale, pendingScale != currentScale {
                 // While dragging, show the scale that releasing the slider will apply.
-                Text("Release to apply \(label(for: pendingSize))")
+                Text("Release to apply \(pendingScale.description)")
                     .foregroundStyle(.tint)
                     .monospacedDigit()
             } else if let currentMode = display.currentMode {
-                let marker = currentMode.isHiDPI ? "" : " · 1x"
                 let kind = display.currentScaleKind.map { " · \($0.rawValue)" } ?? ""
-                Text("Looks like \(currentMode.pointsSize.description)\(marker)\(kind)")
+                Text("Looks like \(currentMode.scaleSelection.description)\(kind)")
                     .foregroundStyle(.secondary)
             } else {
                 Text("Current scale unavailable")
                     .foregroundStyle(.secondary)
             }
-            let favoriteOptions = options.filter { favorites.contains($0.size) }
+            let options = scaleOptions(for: display, show1xSizes: show1xSizes)
+            let favoriteOptions = favorites.isEmpty ? [] : (show1xSizes ? options : scaleOptions(for: display, show1xSizes: true))
+                .filter { favorites.contains($0.selection) }
             if !favoriteOptions.isEmpty {
                 HStack {
                     Text("Favorites")
                     ScrollView(.horizontal) {
                         HStack {
-                            ForEach(favoriteOptions, id: \.size) { option in
+                            ForEach(favoriteOptions, id: \.selection) { option in
+                                let isCurrent = option.selection.matches(display.currentMode)
                                 Button {
-                                    pendingSize = nil
-                                    apply(option.size)
+                                    pendingScale = nil
+                                    apply(option.selection)
                                 } label: {
                                     HStack(spacing: 4) {
                                         Text(option.label)
-                                        if option.size == currentSize {
+                                        if isCurrent {
                                             Image(systemName: "checkmark")
                                                 .foregroundStyle(.tint)
                                                 .accessibilityHidden(true)
@@ -148,36 +236,41 @@ private struct DisplayScaleControls: View {
                                     }
                                 }
                                 .buttonStyle(.bordered)
-                                .accessibilityAddTraits(option.size == currentSize ? .isSelected : [])
+                                .accessibilityAddTraits(isCurrent ? .isSelected : [])
+                                .contextMenu {
+                                    Button("Remove from Favorites") { toggleFavorite(option.selection) }
+                                }
                             }
                         }
                     }
                 }
             }
             if options.count > 1 {
-                Slider(value: sliderPosition, in: 0...Double(options.count - 1), step: 1) {
+                Slider(value: sliderPosition(in: options), in: 0...Double(options.count - 1), step: 1) {
                     Text("Scale")
                 } onEditingChanged: { isEditing in
-                    if !isEditing, let size = pendingSize {
-                        pendingSize = nil
-                        apply(size)
+                    if !isEditing, let selection = pendingScale {
+                        pendingScale = nil
+                        apply(selection)
                     }
                 }
                 .labelsHidden()
                 .accessibilityLabel("Scale for \(display.name)")
-                .accessibilityValue((pendingSize ?? currentSize)?.description ?? "Unavailable")
+                .accessibilityValue((pendingScale ?? currentScale)?.description ?? "Unavailable")
             }
+            scaleList
             if options.isEmpty {
                 Text("No scale options available.")
                     .foregroundStyle(.secondary)
             }
-            ForEach(options, id: \.size) { option in
-                let isFavorite = favorites.contains(option.size)
+            ForEach(options, id: \.selection) { option in
+                let isFavorite = favorites.contains(option.selection)
+                let isCurrent = option.selection.matches(display.currentMode)
                 let kind = option.kind(current: display.currentMode)
                 let accessibilityLabel = option.label + (kind.map { ", \($0.rawValue)" } ?? "")
                 Button {
-                    pendingSize = nil
-                    apply(option.size)
+                    pendingScale = nil
+                    apply(option.selection)
                 } label: {
                     HStack {
                         Text(option.label)
@@ -187,7 +280,7 @@ private struct DisplayScaleControls: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        if option.size == currentSize {
+                        if isCurrent {
                             Image(systemName: "checkmark")
                                 .accessibilityHidden(true)
                         }
@@ -201,14 +294,15 @@ private struct DisplayScaleControls: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isFavorite ? "\(accessibilityLabel), favorite" : accessibilityLabel)
-                .accessibilityAddTraits(option.size == currentSize ? .isSelected : [])
+                .accessibilityAddTraits(isCurrent ? .isSelected : [])
                 .contextMenu {
                     Button(isFavorite ? "Remove from Favorites" : "Mark as Favorite") {
-                        toggleFavorite(option.size)
+                        toggleFavorite(option.selection)
                     }
                 }
                 .padding(.trailing, 14)
             }
         }
+        .onChange(of: show1xSizes) { pendingScale = nil }
     }
 }
