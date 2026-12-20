@@ -6,6 +6,7 @@ cli_name=aqp-display
 app_archive=AQP-Display-app-arm64.tar.gz
 cli_archive=aqp-display-cli-arm64.tar.gz
 release_url=https://github.com/PedValme/aqp-display/releases
+system_app_dir=/Applications
 
 download_dir=''
 app_stage=''
@@ -41,10 +42,22 @@ quit_app() {
   done
 }
 
+app_exists() {
+  [[ -e "$1/$app_name" || -L "$1/$app_name" ]]
+}
+
 select_app_dir() {
-  app_dir=/Applications
-  if [[ ! -w "$app_dir" || ! -x "$app_dir" ]]; then
+  app_dir=$system_app_dir
+  if app_exists "$system_app_dir"; then
+    if app_exists "$HOME/Applications"; then
+      die "Found $system_app_dir/$app_name and $HOME/Applications/$app_name. Remove the copy you do not want to keep, then retry."
+    fi
+  elif app_exists "$HOME/Applications" || [[ ! -w "$system_app_dir" || ! -x "$system_app_dir" ]]; then
     app_dir="$HOME/Applications"
+  fi
+  if [[ -e "$app_dir" || -L "$app_dir" ]]; then
+    [[ -d "$app_dir" && -w "$app_dir" && -x "$app_dir" ]] ||
+      die "Cannot install in $app_dir. Write and search access to the folder are required."
   fi
 }
 
@@ -140,7 +153,6 @@ lock_install() {
 }
 
 install_release() {
-  select_app_dir
   cli_dir="$HOME/.local/bin"
   mkdir -p "$app_dir" "$cli_dir"
   app_stage=$(mktemp -d "$app_dir/.aqp-display.XXXXXX")
@@ -151,11 +163,13 @@ install_release() {
   install -m 755 "$download_dir/cli/$cli_name" "$cli_stage/new/$cli_name"
   clear_quarantine "$app_stage/new/$app_name"
   clear_quarantine "$cli_stage/new/$cli_name"
+  codesign --verify --strict "$app_stage/new/$app_name" ||
+    die 'The staged app failed signature verification.'
 
   [[ ! -d "$cli_dir/$cli_name" || -L "$cli_dir/$cli_name" ]] ||
     die "Cannot replace the directory $cli_dir/$cli_name."
   quit_app
-  # Keep both backups until the staged replacements have been moved in and opened.
+  # Keep both backups until both staged replacements have been moved into place.
   replacing=1
   if [[ -e "$app_dir/$app_name" || -L "$app_dir/$app_name" ]]; then
     mv -f "$app_dir/$app_name" "$app_stage/previous/"
@@ -165,10 +179,12 @@ install_release() {
   fi
   mv -f "$app_stage/new/$app_name" "$app_dir/"
   mv -f "$cli_stage/new/$cli_name" "$cli_dir/"
-  open -a "$app_dir/$app_name" || die 'Could not open the new app. Restoring the previous installation.'
   replacing=0
 
-  printf 'Installed and opened %s\nInstalled %s\n' "$app_dir/$app_name" "$cli_dir/$cli_name"
+  printf 'Installed %s\nInstalled %s\n' "$app_dir/$app_name" "$cli_dir/$cli_name"
+  if ! open -a "$app_dir/$app_name"; then
+    printf 'Open AQP Display from %s.\n' "$app_dir/$app_name"
+  fi
   case ":${PATH:-}:" in
     *":$cli_dir:"*|*":$cli_dir/:"*) ;;
     *) printf '%s\n' "Add this line to your shell startup file: export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
@@ -177,50 +193,83 @@ install_release() {
     'You can also use ~/.local/bin/aqp-display override install <display>.'
 }
 
-uninstall_release() {
-  local app_path support="$HOME/Library/Application Support/aqp-display"
-  select_app_dir
-  app_path="$app_dir/$app_name"
-  if [[ ! -e "$app_path" && ! -L "$app_path" ]]; then
-    # The app may have been installed when Applications permissions differed.
-    if [[ $app_dir == /Applications ]]; then
-      app_path="$HOME/Applications/$app_name"
-    else
-      app_path="/Applications/$app_name"
-    fi
+purge_support() {
+  local support=$1 backups=$2 overrides="$1/overrides" entry
+  [[ -e "$support" ]] || return 0
+  for entry in "$support"/* "$support"/.[!.]* "$support"/..?*; do
+    [[ $entry == "$overrides" ]] || rm -rf "$entry"
+  done
+  # Remove only empty directories so files created during uninstall are safe too.
+  if [[ -z "$backups" && -d "$overrides" && ! -L "$overrides" ]]; then
+    find "$overrides" -depth -type d -empty -delete
   fi
-  printf '%s\n' 'Before uninstalling, restore the old scale list with “Undo Scale List Change…” if available,' \
-    'or run ~/.local/bin/aqp-display override undo <display>.'
-  if [[ -e "$app_path" || -L "$app_path" ]]; then
-    [[ -w "${app_path%/*}" ]] || die "Cannot remove $app_path without write access to its folder."
-  fi
-  quit_app
-  if [[ -e "$app_path" || -L "$app_path" ]]; then
-    rm -rf "$app_path"
-    printf 'Removed %s\n' "$app_path"
-  fi
-  rm -f "$HOME/.local/bin/$cli_name"
-  printf 'CLI removed from %s\n' "$HOME/.local/bin"
-  if [[ ${1:-} == --purge ]]; then
-    rm -rf "$support"
-    printf 'Removed %s, including saved scales and override backups.\n' "$support"
+  if [[ -e "$overrides" || -L "$overrides" ]]; then
+    printf 'Purged saved data. Override backups were kept in %s.\n' "$overrides"
   else
-    printf 'Kept %s (saved scales and override backups). Use --uninstall --purge to remove it.\n' "$support"
+    rmdir "$support"
+    printf 'Removed %s.\n' "$support"
   fi
 }
 
+uninstall_release() {
+  local support=$1 purge=$2 mode=$3 dir overrides="$1/overrides" backups=''
+  if [[ $purge == --purge && -L "$support" ]]; then
+    die "Cannot purge $support because it is a symbolic link."
+  fi
+  for dir in "$system_app_dir" "$HOME/Applications"; do
+    if app_exists "$dir"; then
+      [[ -w "$dir" && -x "$dir" ]] ||
+        die "Cannot remove $dir/$app_name without write and search access to its folder."
+    fi
+  done
+  if [[ -e "$overrides" || -L "$overrides" ]]; then
+    backups=$(find "$overrides" ! -type d -print) ||
+      die "Cannot check for override backups in $overrides."
+    if [[ -n "$backups" ]]; then
+      printf 'Override backups will be kept in %s.\n' "$overrides"
+      printf '%s\n' 'To restore the old scale list before uninstalling, use “Undo Scale List Change…” in the menu or run:' \
+        "  \"$HOME/.local/bin/aqp-display\" override undo <display>"
+    fi
+  fi
+  if [[ $mode != --test-uninstall ]]; then quit_app; fi
+  for dir in "$system_app_dir" "$HOME/Applications"; do
+    if app_exists "$dir"; then
+      rm -rf "${dir:?}/$app_name"
+      printf 'Removed %s\n' "$dir/$app_name"
+    fi
+  done
+  rm -f "$HOME/.local/bin/$cli_name"
+  printf 'CLI removed from %s\n' "$HOME/.local/bin"
+  if [[ $purge == --purge ]]; then
+    purge_support "$support" "$backups"
+  else
+    printf 'Kept %s. Use --uninstall --purge to remove saved data while keeping any override backups.\n' "$support"
+  fi
+  printf '%s\n' 'A leftover “AQP Display” entry may remain in System Settings → General → Login Items, where you can remove it.'
+}
+
 main() {
+  local mode=${1:-} support="$HOME/Library/Application Support/aqp-display"
+  if (( EUID == 0 )) || [[ $mode == --test-root ]]; then
+    die 'Run this installer without sudo.'
+  fi
   require_supported_mac
   trap cleanup EXIT
   trap 'exit 129' HUP
   trap 'exit 130' INT
   trap 'exit 143' TERM
 
-  case "${1:-}" in
-    --uninstall)
+  case "$mode" in
+    --uninstall|--test-uninstall)
       [[ $# == 1 || ( $# == 2 && $2 == --purge ) ]] || die 'Usage: install.sh --uninstall [--purge]'
+      if [[ $mode == --test-uninstall ]]; then
+        [[ -n ${AQP_DISPLAY_TEST_DIR:-} ]] || die 'A test fixture directory is required.'
+        HOME="$AQP_DISPLAY_TEST_DIR/home"
+        system_app_dir="$AQP_DISPLAY_TEST_DIR/Applications"
+        support="$AQP_DISPLAY_TEST_DIR/support"
+      fi
       lock_install
-      uninstall_release "${2:-}"
+      uninstall_release "$support" "${2:-}" "$mode"
       return
       ;;
     --verify-only) [[ $# == 1 ]] || die 'Usage: install.sh --verify-only' ;;
@@ -228,6 +277,10 @@ main() {
     *) die 'Usage: install.sh [--uninstall [--purge] | --verify-only]' ;;
   esac
 
+  if [[ -z "$mode" ]]; then
+    lock_install
+    select_app_dir
+  fi
   download_dir=$(mktemp -d "${TMPDIR:-/tmp}/aqp-display.XXXXXX")
   if [[ ${1:-} == --verify-only && -n ${AQP_DISPLAY_RELEASE_DIR:-} ]]; then
     cp "$AQP_DISPLAY_RELEASE_DIR/SHA256SUMS" "$AQP_DISPLAY_RELEASE_DIR/$app_archive" \
@@ -239,7 +292,6 @@ main() {
   if [[ ${1:-} == --verify-only ]]; then
     printf '%s\n' 'Release archives verified and extracted.'
   else
-    lock_install
     install_release
   fi
 }

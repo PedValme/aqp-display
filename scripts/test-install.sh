@@ -35,3 +35,44 @@ if [[ -n $(ls -A "$fixture/tmp") ]]; then
   printf '%s\n' 'The installer left temporary files.' >&2
   exit 1
 fi
+
+if /bin/bash -s -- --test-root < install.sh > "$fixture/error" 2>&1 ||
+  ! grep -Fq 'Run this installer without sudo.' "$fixture/error"; then
+  cat "$fixture/error" >&2
+  printf '%s\n' 'The installer did not refuse root as expected.' >&2
+  exit 1
+fi
+
+purge_fixture() {
+  AQP_DISPLAY_TEST_DIR="$fixture" /bin/bash -s -- --test-uninstall --purge < install.sh
+}
+
+system_app="$fixture/Applications/AQP Display.app"
+user_app="$fixture/home/Applications/AQP Display.app"
+cli="$fixture/home/.local/bin/aqp-display"
+support="$fixture/support"
+backup="$support/overrides/display/.original"
+mkdir -p "$system_app" "$user_app" "${cli%/*}" "${backup%/*}" "$support/settings"
+printf '%s\n' 'original scale list' > "$backup"
+touch "$cli" "$support/settings/scales" "$support/.preferences"
+purge_fixture > "$fixture/output"
+if [[ ! -f "$backup" || $(cat "$backup") != 'original scale list' ||
+      -e "$support/settings" || -e "$support/.preferences" ||
+      -e "$system_app" || -e "$user_app" || -e "$cli" ]] ||
+  ! awk '
+    /Undo Scale List Change/ { hint = NR }
+    /CLI removed/ { cli = NR }
+    /Override backups were kept/ { kept = 1 }
+    END { exit !(hint && cli > hint && kept) }
+  ' "$fixture/output"; then
+  cat "$fixture/output" >&2
+  printf '%s\n' 'Purge did not remove the installation and saved data while preserving the backup.' >&2
+  exit 1
+fi
+
+rm "$backup"
+purge_fixture
+if [[ -e "$support" ]]; then
+  printf '%s\n' 'Purge left a support folder with no backups.' >&2
+  exit 1
+fi

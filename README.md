@@ -40,8 +40,8 @@ To restore a previous scale list, run **Undo Scale List Change…** if available
 curl -fsSL https://raw.githubusercontent.com/PedValme/aqp-display/main/install.sh | bash -s -- --uninstall
 ```
 
-Add `--purge` after `--uninstall` to delete saved scales and override backups from
-`~/Library/Application Support/aqp-display`.
+Add `--purge` after `--uninstall` to delete saved scales and other saved data from
+`~/Library/Application Support/aqp-display`. Any override backups are kept.
 
 ### Install with an AI agent
 

@@ -26,12 +26,15 @@ class AqpDisplay < Formula
 
   def caveats
     <<~EOS
-      Copy the app to Applications and open it:
-        cp -R "#{opt_prefix}/AQP Display.app" /Applications/
+      Use the one-command installer to install or update the app:
+        curl -fsSL https://raw.githubusercontent.com/PedValme/aqp-display/main/install.sh | bash
+
+      brew upgrade does not update a copy in Applications.
+      To copy the app by hand, remove the old copy first and use ditto with a fresh destination:
+        ditto "#{opt_prefix}/AQP Display.app" "/Applications/AQP Display.app"
         open -a "/Applications/AQP Display.app"
 
-      If needed, use "$HOME/Applications/" as the destination.
-      Move any old copy out of Applications before copying an update.
+      If needed, use "$HOME/Applications/AQP Display.app" in both commands.
     EOS
   end
 
