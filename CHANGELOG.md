@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.2
 
-- Require a port match for DDC when a monitor reports serial zero and another monitor shares its model.
+- Never send a DDC command to another monitor of the same model when the target reports EDID serial 0: the service
+  must sit on the target's own port, or the command fails (#7).
+- Build with Swift 6.3 or later (was 6.4), and run `./check` on every pull request.
 
 ## 0.1.1
 
@@ -27,5 +29,5 @@ First public release.
 - `ddc get|set` and `input` over DDC/CI on Apple Silicon, with confirmation or `--yes`; power-mode writes also need
   `--allow-power`.
 - Identical monitors (no EDID serial, or the same one) keep separate settings and are addressed over DDC by port.
-  A pair where only one monitor reports no serial is not yet handled (see Known issues in the README).
+  A pair where only one monitor reports no serial was fixed in 0.1.2.
 - macOS 14 or later, Apple Silicon only.

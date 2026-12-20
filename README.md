@@ -203,9 +203,6 @@ The ones you are most likely to meet:
 - **Open at Login after an update.** On a Mac that turned on **Open at Login** with a development build from
   before 0.1.1, macOS can keep that copy's code-signing requirement, and turning it on again after an update fails
   with «invalid parameter». Installs that started with 0.1.1 are not affected (0.1.0 had no Open at Login). Restarting the Mac is untested; please report whether it clears it.
-- **Two monitors of the same model where one reports no EDID serial.** If aqp-display cannot read the EDID of the
-  monitor without a serial, a DDC write meant for it can reach the other one. Until this is fixed, avoid DDC writes
-  (`input`, `ddc set`) on such a pair.
 - **Undo replaces later edits by other tools.** `override undo` restores the file from before the last install,
   replacing changes another tool made after that install (the replaced file is kept under `undone/`).
 - Tested only on macOS 27 with a few monitors. If something does not work with yours, please open an issue with the
