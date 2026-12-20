@@ -27,18 +27,24 @@ struct DDCService {
     let transport: any DDCTransport
     let location: String?
 
-    static func matching(_ display: DisplayInfo, in services: [DDCService]) throws -> any DDCTransport {
+    static func matching(
+        _ display: DisplayInfo, in services: [DDCService], otherOnlineDisplays: [EDIDIdentity] = []
+    ) throws -> any DDCTransport {
         let matches = services.filter { service in
             let identity = service.identity
             return identity.vendor == display.vendor && identity.product == display.product
                 && (display.serial == 0 || identity.serial == display.serial)
         }
-        if display.hasDuplicateIdentity == true, display.location == nil {
+        let hasOnlineModelPeer = display.serial == 0 && otherOnlineDisplays.contains {
+            $0.vendor == display.vendor && $0.product == display.product
+        }
+        let requiresLocation = display.hasDuplicateIdentity == true || hasOnlineModelPeer || matches.count > 1
+        if requiresLocation, display.location == nil {
             throw DDCServiceMatchError.ambiguous(display.name)
         }
         guard let match = matches.first else { throw DDCServiceMatchError.noMatch(display.name) }
-        if matches.count == 1, display.hasDuplicateIdentity != true { return match.transport }
-        if let location = display.location {
+        if !requiresLocation { return match.transport }
+        if let location = display.location, !location.isEmpty {
             let atLocation = matches.filter { $0.location == location }
             if atLocation.count == 1, let match = atLocation.first { return match.transport }
         }

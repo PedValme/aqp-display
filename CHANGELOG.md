@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Require a port match for DDC when a monitor reports serial zero and another monitor shares its model.
+
 ## 0.1.1
 
 - Install with one terminal command, or download `AQP-Display.dmg`, for Apple Silicon.
