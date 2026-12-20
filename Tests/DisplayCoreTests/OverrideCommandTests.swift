@@ -257,6 +257,10 @@ private final class FakeOverrideInstaller: OverrideInstaller {
         #expect(try harness.savedBackups() == [original])
         #expect(try harness.consumedBackups().isEmpty)
 
+        let undone = harness.backups.appending(path: "undone")
+        let archives = try FileManager.default.contentsOfDirectory(atPath: undone.path)
+        #expect(archives.isEmpty)
+
         harness.failCopy = false
         try cli.run("undo", "main", "--yes")
         #expect(try Data(contentsOf: harness.target) == original)
