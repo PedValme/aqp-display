@@ -17,10 +17,75 @@ Stream Deck button can move a shared monitor between your Mac and another comput
 - Apple Silicon, macOS 14 (Sonoma) or later. It has only been tested on macOS 27: the code targets macOS 14 without
   newer APIs, but runs on earlier versions are untested. Intel Macs are not supported (the DDC path used here exists only on Apple Silicon).
 - DDC uses Apple's private `IOAVService` functions. A macOS update can break them; fixes are best effort.
-- Not on the App Store, and not notarized: you build it yourself, and the app is signed ad hoc.
+- Not on the App Store. Release builds are signed ad hoc and are not notarized.
 - Some monitors or TVs ignore DDC writes (some TVs reject them over HDMI), and some answer reads incorrectly.
 
-## Install from source
+## Install
+
+### One command
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/PedValme/aqp-display/main/install.sh | bash
+```
+
+The installer verifies both archives against the release checksums, installs AQP Display in `/Applications` or
+`~/Applications`, and opens it. It puts the CLI in `~/.local/bin/aqp-display` and runs without administrator access.
+To pin a release that includes both archives, replace `| bash` with `| AQP_DISPLAY_VERSION=0.1.1 bash`, using the
+version you want.
+
+To restore a previous scale list, run **Undo Scale List Change…** if available, or
+`~/.local/bin/aqp-display override undo <display>` before uninstalling.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/PedValme/aqp-display/main/install.sh | bash -s -- --uninstall
+```
+
+Add `--purge` after `--uninstall` to delete saved scales and other saved data from
+`~/Library/Application Support/aqp-display`. Any override backups are kept.
+
+### Install with an AI agent
+
+Ask your agent to run `curl -fsSL https://raw.githubusercontent.com/PedValme/aqp-display/main/install.sh | bash`,
+check that the AQP Display icon appears in the menu bar, and run `~/.local/bin/aqp-display list` to confirm it lists
+your displays.
+
+### Homebrew
+
+Once the formula is available in the tap, install it and copy the app to Applications as shown in the caveats.
+
+```sh
+brew install pedvalme/tap/aqp-display
+cp -R "$(brew --prefix aqp-display)/AQP Display.app" /Applications/
+open -a "/Applications/AQP Display.app"
+```
+
+Use `~/Applications` if you need a folder you can write to. Move the old app out of Applications before copying an update.
+
+### Download the disk image
+
+Download `AQP-Display.dmg` from the [latest release](https://github.com/PedValme/aqp-display/releases/latest), open it,
+and drag **AQP Display** to **Applications**. Try opening the app once. When macOS blocks it, go to **System Settings →
+Privacy & Security**, click **Open Anyway**, and confirm **Open**. You only need to do this on first open. The app is
+signed ad hoc and isn't notarized because the project has no paid Apple Developer ID certificate. You can inspect the
+source in this repository or build it yourself.
+
+For the CLI, download `aqp-display-cli-arm64.tar.gz` and `SHA256SUMS` from the same release. The checksum verifies that
+the archive is intact but does not verify who made it. In the download folder, verify and extract the archive:
+
+```sh
+shasum -a 256 -c SHA256SUMS --ignore-missing &&
+mkdir -p ~/.local/bin &&
+tar -xzf aqp-display-cli-arm64.tar.gz -C ~/.local/bin
+```
+
+The `xattr` command removes the download quarantine flag so macOS can run the unnotarized CLI.
+
+```sh
+xattr -d com.apple.quarantine ~/.local/bin/aqp-display 2>/dev/null || true
+```
+
+### Build from source
+
 You need a Swift 6.4 or later toolchain (Xcode or its command line tools); older toolchains stop at
 `swift-tools-version: 6.4`. The built app runs on macOS 14 or later, whatever macOS you build it on.
 
@@ -32,12 +97,13 @@ scripts/install-cli.sh       # installs the CLI at ~/.local/bin/aqp-display
 scripts/bundle-app.sh        # builds "build/AQP Display.app" (menu-bar app)
 ```
 
-macOS's default `PATH` omits `~/.local/bin`. Add it to `PATH` or call `~/.local/bin/aqp-display`.
-
 Copy `build/AQP Display.app` to `/Applications` if you like. An app you build yourself usually opens without a warning;
 if macOS blocks it, use **System Settings → Privacy & Security → Open Anyway**.
+
 Launch the `.app` bundle, preferably from `/Applications`, and enable **Open at Login** in the menu to start it
 when you log in.
+
+macOS's default `PATH` omits `~/.local/bin`. Add it to `PATH` or call `~/.local/bin/aqp-display`.
 
 ## Getting more scales: the display override
 macOS reads a monitor's list of sizes from a system "display override" file under
@@ -116,11 +182,13 @@ apps start with a minimal `PATH`.
 - `/Library/Displays/Contents/Resources/Overrides/DisplayVendorID-<vid>/DisplayProductID-<pid>`: only on
   `override install` or `override undo`, with your administrator password.
 
-To remove aqp-display, choose **Undo Scale List Change…** in the menu for each display you changed until the
-option disappears. If the menu says it can't read the monitor's scale list, or from the command line, run `override undo` once per install until it says «Nothing to undo».
-Each undo restores the file that was there before that install or removes the file aqp-display created. It
-replaces any changes another tool made to that file after the last install. Then delete the app,
-`~/.local/bin/aqp-display` and `~/Library/Application Support/aqp-display/`.
+To restore the scale lists before removing aqp-display, choose **Undo Scale List Change…** in the menu for each
+display you changed until the option disappears. If the menu says it can't read the monitor's scale list, or from
+the command line, run `override undo` once per install until it says «Nothing to undo». Each undo restores the file
+that was there before that install or removes the file aqp-display created. It replaces any changes another tool made
+to that file after the last install. If you used the one-command installer, finish with its
+[uninstall command](#one-command); otherwise delete the app, `~/.local/bin/aqp-display` and
+`~/Library/Application Support/aqp-display/`.
 
 ## Contributing
 Issues and pull requests are welcome. `./check` must pass. The design is in [docs/design.md](docs/design.md) and the
