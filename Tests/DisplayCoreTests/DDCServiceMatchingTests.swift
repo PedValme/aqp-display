@@ -22,7 +22,10 @@ import Testing
     let unknownSerial = try service(serial: 0)
     let display = ddcTestDisplay(serial: 0x12345678, location: "display-port")
 
-    let found = try DDCService.matching(display, in: [otherProduct, otherVendor, otherSerial, unknownSerial, matching])
+    let found = try DDCService.matching(
+        display, in: [otherProduct, otherVendor, otherSerial, unknownSerial, matching],
+        otherOnlineDisplays: [otherSerial.identity]
+    )
     #expect((found as? FakeDDCTransport) === (matching.transport as? FakeDDCTransport))
     #expect(throws: DDCServiceMatchError.noMatch(display.name)) {
         try DDCService.matching(display, in: [otherProduct, otherVendor, otherSerial, unknownSerial])
@@ -37,18 +40,50 @@ func singleServiceMatchesNonDuplicateDisplayRegardlessOfLocation(location: Strin
     #expect((found as? FakeDDCTransport) === (matching.transport as? FakeDDCTransport))
 }
 
-@Test func ddcServiceMatchingWithZeroDisplaySerialRequiresAUniqueModel() throws {
+@Test(arguments: [0, 42] as [UInt32])
+func singleZeroSerialDisplayMatchesWithoutAPort(serviceSerial: UInt32) throws {
+    let display = ddcTestDisplay(serial: 0)
+    let matching = try service(serial: serviceSerial)
+    let found = try DDCService.matching(display, in: [matching])
+    #expect((found as? FakeDDCTransport) === (matching.transport as? FakeDDCTransport))
+    #expect(ddcTestDisplay(serial: 0, location: "display-port").preferenceKey == "19501-30524-0")
+}
+
+@Test func multipleServicesWithoutADisplayPortAreAmbiguous() throws {
     let display = ddcTestDisplay(serial: 0)
     let matching = try service(serial: 42)
     let other = try service(serial: 0)
-    let found = try DDCService.matching(display, in: [matching])
-    #expect((found as? FakeDDCTransport) === (matching.transport as? FakeDDCTransport))
     #expect(throws: DDCServiceMatchError.ambiguous(display.name)) {
         try DDCService.matching(display, in: [matching, other])
     }
     #expect(throws: DDCServiceMatchError.ambiguous(display.name)) {
         try DDCService.matching(ddcTestDisplay(serial: 42), in: [matching, matching])
     }
+}
+
+@Test func zeroSerialDisplayRejectsPeerServiceWhenOwnServiceIsMissing() throws {
+    let display = ddcTestDisplay(serial: 0, location: "display-port")
+    let peer = try service(serial: 1234, location: "peer-port")
+    #expect(throws: DDCServiceMatchError.noMatch(display.name)) {
+        try DDCService.matching(display, in: [peer], otherOnlineDisplays: [peer.identity])
+    }
+
+    let displayWithoutPort = ddcTestDisplay(serial: 0)
+    #expect(throws: DDCServiceMatchError.ambiguous(displayWithoutPort.name)) {
+        try DDCService.matching(displayWithoutPort, in: [peer], otherOnlineDisplays: [peer.identity])
+    }
+}
+
+@Test func zeroSerialDisplayMatchesOwnPortAmongSameModelServices() throws {
+    let display = ddcTestDisplay(serial: 0, location: "display-port")
+    let matching = try service(serial: 0, location: "display-port")
+    let peer = try service(serial: 1234, location: "peer-port")
+    let services = [peer, matching]
+
+    let found = try DDCService.matching(display, in: services, otherOnlineDisplays: [peer.identity])
+    #expect((found as? FakeDDCTransport) === (matching.transport as? FakeDDCTransport))
+    let foundFromServices = try DDCService.matching(display, in: services)
+    #expect((foundFromServices as? FakeDDCTransport) === (matching.transport as? FakeDDCTransport))
 }
 
 @Test(arguments: [0, 12345678] as [UInt32])

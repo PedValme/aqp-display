@@ -56,21 +56,13 @@ public struct CoreGraphicsDisplayProvider: DisplayProvider {
 
     @MainActor
     public func displays() throws -> [DisplayInfo] {
-        var count: UInt32 = 0
-        try checkDisplayList(CGGetOnlineDisplayList(0, nil, &count))
-        guard count > 0 else { return [] }
-
-        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        try checkDisplayList(CGGetOnlineDisplayList(count, &ids, &count))
-        guard count > 0 else { return [] }
+        let ids = try onlineDisplayIDs()
+        guard !ids.isEmpty else { return [] }
 
         let screens = NSScreen.screens
         let screenNumberKey = NSDeviceDescriptionKey("NSScreenNumber")
-        let online = ids.prefix(Int(count)).map { id in
-            let identity = EDIDIdentity(
-                vendor: CGDisplayVendorNumber(id), product: CGDisplayModelNumber(id), serial: CGDisplaySerialNumber(id)
-            )
-            return (id: id, identity: identity, location: DisplayLocation.forDisplay(id))
+        let online = ids.map { id in
+            (id: id, identity: EDIDIdentity(displayID: id), location: DisplayLocation.forDisplay(id))
         }
         let byIdentity = Dictionary(grouping: online, by: \.identity)
         let byLocation = Dictionary(grouping: online, by: \.location)
@@ -101,9 +93,24 @@ public struct CoreGraphicsDisplayProvider: DisplayProvider {
             )
         }
     }
+}
 
-    private func checkDisplayList(_ error: CGError) throws {
-        guard error == .success else { throw DisplayListError(code: error) }
+func onlineDisplayIDs() throws -> [CGDirectDisplayID] {
+    var count: UInt32 = 0
+    let countStatus = CGGetOnlineDisplayList(0, nil, &count)
+    guard countStatus == .success else { throw DisplayListError(code: countStatus) }
+    guard count > 0 else { return [] }
+
+    var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+    let listStatus = CGGetOnlineDisplayList(count, &ids, &count)
+    guard listStatus == .success else { throw DisplayListError(code: listStatus) }
+    return Array(ids.prefix(Int(count)))
+}
+
+extension EDIDIdentity {
+    init(displayID: CGDirectDisplayID) {
+        self.init(vendor: CGDisplayVendorNumber(displayID), product: CGDisplayModelNumber(displayID),
+                  serial: CGDisplaySerialNumber(displayID))
     }
 }
 

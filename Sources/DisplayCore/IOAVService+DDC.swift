@@ -74,7 +74,14 @@ struct IOAVServiceTransport: DDCTransport {
                 location: DisplayLocation.forAVService(entry)
             ))
         }
-        return try DDCService.matching(display, in: services)
+        // A peer can be online even when its service was skipped above.
+        var otherOnlineDisplays: [EDIDIdentity] = []
+        if display.serial == 0 {
+            let online = try onlineDisplayIDs()
+            guard online.contains(display.id) else { throw DDCServiceMatchError.noMatch(display.name) }
+            otherOnlineDisplays = online.filter { $0 != display.id }.map(EDIDIdentity.init(displayID:))
+        }
+        return try DDCService.matching(display, in: services, otherOnlineDisplays: otherOnlineDisplays)
     }
 }
 
