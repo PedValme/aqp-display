@@ -93,8 +93,8 @@ xattr -d com.apple.quarantine ~/.local/bin/aqp-display 2>/dev/null || true
 
 ### Build from source
 
-You need a Swift 6.4 or later toolchain (Xcode or its command line tools); older toolchains stop at
-`swift-tools-version: 6.4`. The built app runs on macOS 14 or later, whatever macOS you build it on.
+You need a Swift 6.3 or later toolchain (Xcode or its command line tools); older toolchains stop at
+`swift-tools-version: 6.3`. The built app runs on macOS 14 or later, whatever macOS you build it on.
 
 ```sh
 git clone https://github.com/PedValme/aqp-display.git

@@ -1,5 +1,6 @@
-// swift-tools-version: 6.4
-// 6.4, not 6.0: with tools 6.0 the Command Line Tools do not load Swift Testing's macro plugin (measured 2026-11-26).
+// swift-tools-version: 6.3
+// 6.3, not 6.0: with tools 6.0 the Command Line Tools do not load Swift Testing's macro plugin (measured 2026-11-26).
+// Not 6.4: GitHub's macOS runners ship Swift 6.3, and an older Xcode lets more people build it.
 import PackageDescription
 
 let package = Package(
