@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fall back to a LaunchAgent when macOS rejects **Open at Login** registration for the app (#8).
+- A cancelled undo no longer leaves an empty folder under `undone/` (#9, thanks to @shiwng).
+
 ## 0.1.2
 
 - Never send a DDC command to another monitor of the same model when the target reports EDID serial 0: the service

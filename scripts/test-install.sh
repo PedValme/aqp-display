@@ -52,13 +52,17 @@ user_app="$fixture/home/Applications/AQP Display.app"
 cli="$fixture/home/.local/bin/aqp-display"
 support="$fixture/support"
 backup="$support/overrides/display/.original"
-mkdir -p "$system_app" "$user_app" "${cli%/*}" "${backup%/*}" "$support/settings"
+agent_label=com.aqpintelligence.display.open-at-login
+agent="$fixture/home/Library/LaunchAgents/$agent_label.plist"
+mkdir -p "$system_app" "$user_app" "${cli%/*}" "${backup%/*}" "$support/settings" "${agent%/*}"
+plutil -create xml1 "$agent"
+plutil -insert Label -string "$agent_label" "$agent"
 printf '%s\n' 'original scale list' > "$backup"
 touch "$cli" "$support/settings/scales" "$support/.preferences"
 purge_fixture > "$fixture/output"
 if [[ ! -f "$backup" || $(cat "$backup") != 'original scale list' ||
       -e "$support/settings" || -e "$support/.preferences" ||
-      -e "$system_app" || -e "$user_app" || -e "$cli" ]] ||
+      -e "$system_app" || -e "$user_app" || -e "$cli" || -e "$agent" ]] ||
   ! awk '
     /Undo Scale List Change/ { hint = NR }
     /CLI removed/ { cli = NR }
@@ -71,7 +75,13 @@ if [[ ! -f "$backup" || $(cat "$backup") != 'original scale list' ||
 fi
 
 rm "$backup"
+plutil -create xml1 "$agent"
+plutil -insert Label -string example.foreign "$agent"
 purge_fixture
+if [[ ! -f "$agent" ]]; then
+  printf '%s\n' 'Uninstall removed a LaunchAgent that is not its own.' >&2
+  exit 1
+fi
 if [[ -e "$support" ]]; then
   printf '%s\n' 'Purge left a support folder with no backups.' >&2
   exit 1

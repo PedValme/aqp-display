@@ -195,14 +195,15 @@ the command line, run `override undo` once per install until it says «Nothing t
 that was there before that install or removes the file aqp-display created. It replaces any changes another tool made
 to that file after the last install. If you used the one-command installer, finish with its
 [uninstall command](#one-command); otherwise delete the app, `~/.local/bin/aqp-display` and
-`~/Library/Application Support/aqp-display/`.
+`~/Library/Application Support/aqp-display/`. If present, also remove
+`~/Library/LaunchAgents/com.aqpintelligence.display.open-at-login.plist` if its Label is
+`com.aqpintelligence.display.open-at-login`.
 
 ## Known issues
 Open bugs are tracked in [issues labelled `bug`](https://github.com/PedValme/aqp-display/issues?q=is%3Aissue+is%3Aopen+label%3Abug).
 The ones you are most likely to meet:
-- **Open at Login after an update.** On a Mac that turned on **Open at Login** with a development build from
-  before 0.1.1, macOS can keep that copy's code-signing requirement, and turning it on again after an update fails
-  with «invalid parameter». Installs that started with 0.1.1 are not affected (0.1.0 had no Open at Login). Restarting the Mac is untested; please report whether it clears it.
+- **Open at Login after an update.** If macOS rejects registration because it remembers an older build,
+  the switch falls back to a LaunchAgent. macOS may list it as “open” in Login Items.
 - **Undo replaces later edits by other tools.** `override undo` restores the file from before the last install,
   replacing changes another tool made after that install (the replaced file is kept under `undone/`).
 - Tested only on macOS 27 with a few monitors. If something does not work with yours, please open an issue with the

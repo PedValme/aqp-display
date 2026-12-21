@@ -213,6 +213,8 @@ purge_support() {
 
 uninstall_release() {
   local support=$1 purge=$2 mode=$3 dir overrides="$1/overrides" backups=''
+  local agent_label=com.aqpintelligence.display.open-at-login
+  local agent="$HOME/Library/LaunchAgents/$agent_label.plist"
   if [[ $purge == --purge && -L "$support" ]]; then
     die "Cannot purge $support because it is a symbolic link."
   fi
@@ -240,6 +242,11 @@ uninstall_release() {
   done
   rm -f "$HOME/.local/bin/$cli_name"
   printf 'CLI removed from %s\n' "$HOME/.local/bin"
+  if [[ -f "$agent" && ! -L "$agent" &&
+        $(/usr/bin/plutil -extract Label raw -expect string -n "$agent" 2>/dev/null && printf '.') == "$agent_label." ]]; then
+    rm -f "$agent"
+    printf 'Removed %s\n' "$agent"
+  fi
   if [[ $purge == --purge ]]; then
     purge_support "$support" "$backups"
   else
