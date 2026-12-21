@@ -75,7 +75,12 @@ extension SMAppService: LoginItemService {
 @MainActor
 final class MenuModel: ObservableObject {
     static let shared = MenuModel(
-        loginItemService: Bundle.main.bundleURL.pathExtension == "app" ? SMAppService.mainApp : nil
+        loginItemService: Bundle.main.bundleURL.pathExtension == "app" ? LaunchAgentLoginItemService(
+            mainService: SMAppService.mainApp,
+            agentsFolder: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents"),
+            appPath: Bundle.main.bundleURL.path,
+            legacyStatus: SMAppService.statusForLegacyPlist(at:)
+        ) : nil
     )
 
     @Published private(set) var displays: [DisplayInfo] = []
