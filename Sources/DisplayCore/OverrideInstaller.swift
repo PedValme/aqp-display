@@ -87,10 +87,17 @@ public struct SystemOverrideInstaller: OverrideInstaller {
                 let redo = archive.appending(path: "redo.plist")
                 if let current { try writeOverrideAtomically(current, to: redo) }
                 let check = checkTarget(target, matches: current)
-                if let previous {
-                    try installFile(previous, to: target, afterCheck: check)
-                } else {
-                    try removeFile(at: target, afterCheck: check)
+                do {
+                    if let previous {
+                        try installFile(previous, to: target, afterCheck: check)
+                    } else {
+                        try removeFile(at: target, afterCheck: check)
+                    }
+                } catch {
+                    if (try? (overrideFileData(at: target) == current)) == true {
+                        try? FileManager.default.removeItem(at: archive)
+                    }
+                    throw error
                 }
             }
             // Consume the entry after restoring it. On failure it remains available for a retry.
