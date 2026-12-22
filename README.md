@@ -12,7 +12,7 @@ The menu also adjusts brightness on external monitors that report it over DDC/CI
 <p align="center">
   <picture>
     <source srcset="site/screenshot-dark.png" media="(prefers-color-scheme: dark)">
-    <img src="site/screenshot.png" width="340" alt="AQP Display's menu: the current scale of an external monitor, a favorite, a slider and the list of scales">
+    <img src="site/screenshot.png" width="340" alt="AQP Display's menu: the current scale of an external monitor, its brightness, a favorite, a slider and the list of scales">
   </picture>
 </p>
 

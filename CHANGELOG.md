@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Adjust the brightness of external monitors from the menu, on monitors that report it over DDC/CI. The app remembers
   the last level set with the slider and brings it back when the monitor reconnects, on wake and when the app opens. A
