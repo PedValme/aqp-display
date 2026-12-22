@@ -25,6 +25,9 @@ public struct BrightnessPresence<Key: Hashable> {
 
     public mutating func willSleep(_ source: BrightnessSleepSource) {
         sleeping.insert(source)
+        // A display that left while awake is gone, not asleep: unplugging a closed laptop's only display puts the Mac
+        // to sleep right after the removal (measured: 0.3 s).
+        present?.subtract(removed)
         removed.removeAll()
     }
 
@@ -52,11 +55,10 @@ public struct BrightnessPresence<Key: Hashable> {
         }
         guard let present else { return [] }
         if settlingAfterWake { awaited += present.subtracting(displays).map(identity) }
-        let returned = displays.subtracting(present.subtracting(removed)).filter { display in
+        return displays.subtracting(present.subtracting(removed)).filter { display in
             guard let index = awaited.firstIndex(of: identity(display)) else { return true }
             awaited.remove(at: index)
             return false
         }
-        return settlingAfterWake ? [] : returned
     }
 }

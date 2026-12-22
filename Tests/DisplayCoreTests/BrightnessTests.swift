@@ -193,6 +193,19 @@ struct BrightnessTests {
         #expect(fixture.device.writes == [153, 153])
     }
 
+    // Unplugging a closed laptop's only display puts the Mac to sleep; plugging it back wakes it.
+    @Test(arguments: [false, true])
+    func aDisplayUnpluggedBeforeSleepReconnectsOnWake(settlesBeforeSleep: Bool) {
+        var presence = BrightnessPresence<Int>()
+        #expect(presence.settle([1, 2]).isEmpty)
+        presence.didRemove(1)
+        if settlesBeforeSleep { #expect(presence.settle([2]).isEmpty) }
+        presence.willSleep(.system)
+        presence.didRemove(2)
+        presence.didWake(.system)
+        #expect(presence.settle([1, 2]) == [1])
+    }
+
     @Test(arguments: [false, true])
     func lateWakeReturnIsIgnoredEvenAcrossAnotherSleep(sleepsAgain: Bool) {
         var presence = BrightnessPresence<Int>()
