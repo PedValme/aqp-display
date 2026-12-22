@@ -20,7 +20,7 @@ final class BrightnessMenuModel {
         }
     }
 
-    private var presence = BrightnessPresence<Connection>()
+    private var presence = BrightnessPresence<Connection> { [$0.vendor, $0.product, $0.serial] }
     private var rows: [CGDirectDisplayID: BrightnessRowModel] = [:]
     private let makeControl: (DisplayInfo) -> BrightnessControl?
 

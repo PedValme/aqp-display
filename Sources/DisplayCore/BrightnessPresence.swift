@@ -6,11 +6,15 @@ public enum BrightnessSleepSource: Hashable, Sendable {
 public struct BrightnessPresence<Key: Hashable> {
     private var present: Set<Key>?
     private var removed: Set<Key> = []
-    private var awaited: Set<Key> = []
+    // Displays missing after a wake, by identity: one may return on another port.
+    private var awaited: [AnyHashable] = []
     private var sleeping: Set<BrightnessSleepSource> = []
     private var settlingAfterWake = false
+    private let identity: (Key) -> AnyHashable
 
-    public init() {}
+    public init(identity: @escaping (Key) -> AnyHashable = { $0 }) {
+        self.identity = identity
+    }
 
     public var isSleeping: Bool { !sleeping.isEmpty }
 
@@ -45,13 +49,14 @@ public struct BrightnessPresence<Key: Hashable> {
             present = displays
             settlingAfterWake = false
             removed.removeAll()
-            awaited.subtract(displays)
         }
         guard let present else { return [] }
-        if settlingAfterWake {
-            awaited.formUnion(present.subtracting(displays))
-            return []
+        if settlingAfterWake { awaited += present.subtracting(displays).map(identity) }
+        let returned = displays.subtracting(present.subtracting(removed)).filter { display in
+            guard let index = awaited.firstIndex(of: identity(display)) else { return true }
+            awaited.remove(at: index)
+            return false
         }
-        return displays.subtracting(present.subtracting(removed)).subtracting(awaited)
+        return settlingAfterWake ? [] : returned
     }
 }
