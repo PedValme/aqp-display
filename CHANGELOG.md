@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.3
 
 - Fall back to a LaunchAgent when macOS rejects **Open at Login** registration for the app (#8).
 - A cancelled undo no longer leaves an empty folder under `undone/` (#9, thanks to @shiwng).
