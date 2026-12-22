@@ -41,9 +41,11 @@ A macOS menu-bar app and CLI for HiDPI scaling and the monitor input switch on A
   value per monitor and a 100 ms interval after each write. The app rechecks the EDID and port before writing.
   A successful release or discrete adjustment saves the percentage by display preference key. Menu-open reads
   update existing entries after a change on the monitor, except after a restore that did not reach it. Only an awake reconnect
-  starts a restore of the saved percentage. A failed restore gets up to three retries, two seconds apart. The delay
-  leaves reads and slider changes free to run. After them,
-  or on sleep, removal or new slider input, the restore ends and the saved value waits for the next reconnect.
+  starts a restore of the saved percentage. For about twenty seconds after it,
+  the app checks the level every two seconds and writes the saved one again if it differs, because a monitor can
+  answer late or load its own preset after coming back. The delay leaves reads and slider changes free to run.
+  Afterwards, or on sleep, removal or new slider input, the restore ends and the saved value waits for the next
+  reconnect.
   Presence is tracked on settled display snapshots. Monitors missing at wake settle that were present before sleep
   are awaited through any further sleeps. Their first return counts as wake, including if they were unplugged
   during sleep. Another unplug and replug while awake counts as a reconnect. The slider stays disabled until the

@@ -54,10 +54,14 @@ public final class BrightnessControl {
     private var readMenuOnResume = false
     private var pendingRead: ReadReason?
     private var pendingWrite: Write?
-    private var restoreRetriesRemaining: Int?
+    // After a reconnect the saved level is checked every two seconds for about twenty: a monitor can be slow to answer,
+    // or load its own preset seconds after it came back (measured: about eight seconds after the last hotplug).
+    private static let restoreChecks = 10
+    private var restoreChecksRemaining: Int?
+    private var restoreReached = false
     // A restore ended without reaching the monitor: its own level must not replace the saved one.
     private var keepsSavedValue = false
-    private var restoreRetry: Task<Void, Never>?
+    private var restoreCheck: Task<Void, Never>?
     private var task: Task<Void, Never>?
 
     public init?(
@@ -108,7 +112,8 @@ public final class BrightnessControl {
             return
         }
         if reason == .reconnect, !editing {
-            restoreRetriesRemaining = 3
+            restoreChecksRemaining = Self.restoreChecks
+            restoreReached = false
             keepsSavedValue = false
         }
         if let pendingRead, pendingRead.rawValue >= reason.rawValue { return }
@@ -151,8 +156,8 @@ public final class BrightnessControl {
     }
 
     // Used by tests with an injected clock and device.
-    func waitForIdle(includingRestoreRetries: Bool = false) async {
-        while let work = task ?? (includingRestoreRetries ? restoreRetry : nil) {
+    func waitForIdle(includingRestoreChecks: Bool = false) async {
+        while let work = task ?? (includingRestoreChecks ? restoreCheck : nil) {
             await work.value
         }
     }
@@ -175,8 +180,8 @@ public final class BrightnessControl {
 
     private func performRead(_ reason: ReadReason) async {
         let stamp = revision.withLock { $0 }
-        let restoring = restoreRetriesRemaining != nil
-        cancelRetry()
+        let restoring = restoreChecksRemaining != nil
+        cancelCheck()
         let (result, saved) = await Self.offMain { [read, display, preferences] in
             let result = read(display)
             let saved = restoring ? try? preferences.savedPercent(for: display) : nil
@@ -190,19 +195,21 @@ public final class BrightnessControl {
         case let .failure(failure):
             reading = nil
             value = .unavailable(failure)
-            scheduleRestoreRetry()
+            scheduleRestoreCheck()
         case let .success(reading):
             self.reading = reading
             value = .available(percent: reading.percent)
-            if restoreRetriesRemaining != nil, let saved {
+            if restoreChecksRemaining != nil, let saved {
                 let raw = reading.rawValue(for: saved)
                 if reading.current == raw {
-                    cancelRestore()
+                    restoreReached = true
                     error = nil
+                    scheduleRestoreCheck()
                 } else {
+                    restoreReached = false
                     pendingWrite = Write(percent: saved, raw: raw, save: false, restoring: true)
                 }
-            } else if !restoring, restoreRetriesRemaining == nil, !keepsSavedValue, reason == .menuOpened {
+            } else if !restoring, restoreChecksRemaining == nil, !keepsSavedValue, reason == .menuOpened {
                 onChange?()
                 await Self.offMain { [display, preferences, revision] in
                     guard revision.withLock({ $0 == stamp }) else { return }
@@ -215,33 +222,33 @@ public final class BrightnessControl {
     }
 
     private func abandonRestore() {
-        if restoreRetriesRemaining != nil { keepsSavedValue = true }
+        if restoreChecksRemaining != nil { keepsSavedValue = !restoreReached }
         cancelRestore()
     }
 
     private func cancelRestore() {
-        restoreRetriesRemaining = nil
+        restoreChecksRemaining = nil
         if pendingWrite?.restoring == true { pendingWrite = nil }
-        cancelRetry()
+        cancelCheck()
     }
 
-    private func cancelRetry() {
-        restoreRetry?.cancel()
-        restoreRetry = nil
+    private func cancelCheck() {
+        restoreCheck?.cancel()
+        restoreCheck = nil
     }
 
-    private func scheduleRestoreRetry() {
-        guard let remaining = restoreRetriesRemaining, restoreRetry == nil else { return }
+    private func scheduleRestoreCheck() {
+        guard let remaining = restoreChecksRemaining, restoreCheck == nil else { return }
         guard remaining > 0 else {
             abandonRestore()
             return
         }
-        // The retry delay lives outside the drain so reads and slider writes can run during it.
-        restoreRetry = Task { [weak self, wait] in
+        // The delay lives outside the drain so reads and slider writes can run during it.
+        restoreCheck = Task { [weak self, wait] in
             await wait(.seconds(2))
             guard !Task.isCancelled, let self else { return }
-            restoreRetry = nil
-            restoreRetriesRemaining = remaining - 1
+            restoreCheck = nil
+            restoreChecksRemaining = remaining - 1
             requestRead(.displayChange)
         }
     }
@@ -274,12 +281,13 @@ public final class BrightnessControl {
         case .skipped: return
         case .failure(let message):
             error = message
-            if next.restoring { scheduleRestoreRetry() }
+            if next.restoring { scheduleRestoreCheck() }
         case .success:
             error = nil
             if next.restoring {
-                cancelRestore()
+                restoreReached = true
                 value = .available(percent: next.percent)
+                scheduleRestoreCheck()
             }
         }
         onChange?()

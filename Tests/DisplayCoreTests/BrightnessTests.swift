@@ -187,6 +187,7 @@ struct BrightnessTests {
         // Both a debounced removal and a removal/return within one debounce are reconnects while awake.
         await settle([])
         await settle([id])
+        fixture.device.setReading(current: 128, maximum: 255)
         presence.didRemove(id)
         await settle([id])
         #expect(fixture.device.writes == [153, 153])
@@ -212,7 +213,7 @@ struct BrightnessTests {
     @Test(arguments: [false, true])
     func menuReadRestoresAfterReconnectFailure(readFails: Bool) async throws {
         let fixture = Fixture()
-        let control = try #require(fixture.control(wait: Fixture.pauseRestoreRetries))
+        let control = try #require(fixture.control(wait: Fixture.pauseRestoreChecks))
         defer { control.suspend() }
         try fixture.preferences.save(60, for: fixture.display)
         fixture.device.setFailingReads(readFails)
@@ -231,7 +232,7 @@ struct BrightnessTests {
     }
 
     @Test(arguments: [false, true])
-    func reconnectRetriesThreeTimesThenLeavesTheMonitorAndTheSavedValueAlone(readsFail: Bool) async throws {
+    func reconnectRetriesForAWhileThenLeavesTheMonitorAndTheSavedValueAlone(readsFail: Bool) async throws {
         let fixture = Fixture()
         let intervals = OSAllocatedUnfairLock(initialState: [Duration]())
         let wait: @Sendable (Duration) async -> Void = { duration in
@@ -242,9 +243,9 @@ struct BrightnessTests {
         fixture.device.setFailingReads(readsFail)
         fixture.device.setFailingWrites(!readsFail)
         control.requestRead(.reconnect)
-        await control.waitForIdle(includingRestoreRetries: true)
-        #expect(intervals.withLock { $0.filter { $0 == .seconds(2) } }.count == 3)
-        #expect(fixture.device.readCount == 4)
+        await control.waitForIdle(includingRestoreChecks: true)
+        #expect(intervals.withLock { $0.filter { $0 == .seconds(2) } }.count == 10)
+        #expect(fixture.device.readCount == 11)
 
         // Hours later the monitor's own buttons rule, and the saved value waits for the next reconnect.
         fixture.device.setFailingReads(false)
@@ -257,13 +258,38 @@ struct BrightnessTests {
         #expect(try fixture.preferences.savedPercent(for: fixture.display) == 60)
 
         control.requestRead(.reconnect)
-        await control.waitForIdle()
+        await control.waitForIdle(includingRestoreChecks: true)
         #expect(fixture.device.writes == [60])
 
         // With the restore done, a change made on the monitor is adopted again.
         fixture.device.setReading(current: 30, maximum: 100)
         control.requestRead(.menuOpened)
         await control.waitForIdle()
+        #expect(try fixture.preferences.savedPercent(for: fixture.display) == 30)
+    }
+
+    @Test func aPresetTheMonitorLoadsAfterReconnectingIsReplacedButALaterChangeIsNot() async throws {
+        let fixture = Fixture()
+        let device = fixture.device
+        let checks = OSAllocatedUnfairLock(initialState: 0)
+        let presetAtThirdCheck: @Sendable (Duration) async -> Void = { duration in
+            guard duration == .seconds(2) else { return }
+            if checks.withLock({ $0 += 1; return $0 }) == 3 { device.setReading(current: 71, maximum: 100) }
+        }
+        device.setReading(current: 50, maximum: 100)
+        let control = try #require(fixture.control(wait: presetAtThirdCheck))
+        try fixture.preferences.save(90, for: fixture.display)
+        control.requestRead(.reconnect)
+        await control.waitForIdle(includingRestoreChecks: true)
+        #expect(device.writes == [90, 90])
+        #expect(control.value == .available(percent: 90))
+        #expect(checks.withLock { $0 } == 10)
+
+        device.setReading(current: 30, maximum: 100)
+        control.requestRead(.menuOpened)
+        await control.waitForIdle()
+        #expect(device.writes == [90, 90])
+        #expect(control.value == .available(percent: 30))
         #expect(try fixture.preferences.savedPercent(for: fixture.display) == 30)
     }
 
@@ -277,14 +303,14 @@ struct BrightnessTests {
         try fixture.preferences.save(60, for: fixture.display)
         device.setFailingWrites(true)
         control.requestRead(.reconnect)
-        await control.waitForIdle(includingRestoreRetries: true)
+        await control.waitForIdle(includingRestoreChecks: true)
         #expect(device.writes == [153])
         #expect(control.error == nil)
     }
 
     @Test func suspendEndsARestoreAndKeepsTheSavedValue() async throws {
         let fixture = Fixture()
-        let control = try #require(fixture.control(wait: Fixture.pauseRestoreRetries))
+        let control = try #require(fixture.control(wait: Fixture.pauseRestoreChecks))
         try fixture.preferences.save(60, for: fixture.display)
         fixture.device.setFailingWrites(true)
         control.requestRead(.reconnect)
@@ -301,7 +327,7 @@ struct BrightnessTests {
 
     @Test func aSliderStepEndsARestore() async throws {
         let fixture = Fixture()
-        let control = try #require(fixture.control(wait: Fixture.pauseRestoreRetries))
+        let control = try #require(fixture.control(wait: Fixture.pauseRestoreChecks))
         defer { control.suspend() }
         try fixture.preferences.save(60, for: fixture.display)
         fixture.device.setFailingWrites(true)
@@ -385,7 +411,7 @@ struct BrightnessTests {
 
     @Test func dragCancelsRestoreEvenWithoutAnAdjustment() async throws {
         let fixture = Fixture()
-        let control = try #require(fixture.control(wait: Fixture.pauseRestoreRetries))
+        let control = try #require(fixture.control(wait: Fixture.pauseRestoreChecks))
         defer { control.suspend() }
         try fixture.preferences.save(60, for: fixture.display)
         fixture.device.setFailingWrites(true)
@@ -499,14 +525,14 @@ private final class Fixture {
     }
 
     func control(
-        for other: DisplayInfo? = nil, wait: @escaping @Sendable (Duration) async -> Void = { _ in }
+        for other: DisplayInfo? = nil, wait: @escaping @Sendable (Duration) async -> Void = Fixture.pauseRestoreChecks
     ) -> BrightnessControl? {
         BrightnessControl(display: other ?? display, preferences: preferences,
                           read: device.read, write: device.write, wait: wait)
     }
 
-    // A foreground action can complete while the retry timer is waiting for cancellation.
-    nonisolated static func pauseRestoreRetries(_ duration: Duration) async {
+    // Other waits pass at once; the checks after a reconnect run only in the tests that ask for them.
+    nonisolated static func pauseRestoreChecks(_ duration: Duration) async {
         if duration == .seconds(2) { try? await Task.sleep(for: .seconds(3600)) }
     }
 }
@@ -541,6 +567,7 @@ private final class FakeBrightnessDevice: Sendable {
     func write(_ raw: UInt16, _ display: DisplayInfo) throws {
         try state.withLock {
             if $0.failWrite { throw CocoaError(.fileWriteUnknown) }
+            $0.reading = BrightnessReading(current: raw, maximum: $0.reading.maximum)!
             $0.writes.append(raw)
             $0.writesByDisplay[display.id, default: []].append(raw)
         }
