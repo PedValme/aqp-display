@@ -3,7 +3,7 @@ set -euo pipefail
 
 /bin/bash -n install.sh
 if command -v shellcheck >/dev/null 2>&1; then
-  shellcheck install.sh scripts/test-install.sh scripts/update-formula.sh scripts/release.sh
+  shellcheck install.sh scripts/test-install.sh scripts/update-formula.sh scripts/release.sh scripts/publish.sh
 fi
 /bin/bash scripts/test-install.sh
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4
+
+- From this version on, releases are immutable: GitHub does not let their files or tag change once published. The app
+  and the CLI work as in 0.1.3.
+
 ## 0.1.3
 
 - Fall back to a LaunchAgent when macOS rejects **Open at Login** registration for the app (#8).

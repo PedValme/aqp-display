@@ -12,10 +12,11 @@ decisions in [docs/decisions/](docs/decisions/README.md). Project files are in E
 - Check: `./check` (`swift build` + `swift test`). Run it before every commit and pull request. It passes Swift Testing's macro plugin
   path explicitly because SwiftPM sometimes fails to find it (see the script).
 - Releasing uses `scripts/release.sh <version>` from a clean tree with a matching version in `scripts/Info.plist`.
-  It runs `./check`, writes the arm64 release assets to `build/release/`, and prints the GitHub release command and the
-  Homebrew steps, which end with `scripts/update-formula.sh --check <version>`: it fails unless the published formula
-  matches the published release. Releases after 0.1.3 are immutable once published (files and tag), so a
-  mistake needs a new version.
+  It runs `./check` and writes the arm64 release assets to `build/release/`; check them before publishing.
+  `scripts/publish.sh <version>` then publishes the GitHub release with the version's CHANGELOG notes, updates the
+  Homebrew formula, and fails unless the release is immutable and the published formula matches it
+  (`scripts/update-formula.sh --check <version>`). Releases after 0.1.3 are immutable once published (files and tag),
+  so a mistake needs a new version.
 - Install the CLI at `$HOME/.local/bin/aqp-display` with `scripts/install-cli.sh`; automation started from a GUI app
   should call this exact path, because GUI apps start with a minimal `PATH`.
 - `aqp-display override show|plan|install|undo <display>` inspects, previews, installs, or restores the display's
