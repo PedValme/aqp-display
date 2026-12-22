@@ -69,3 +69,6 @@ mv -f "$staging/assets/"* build/release/
 printf '\nRelease assets are in build/release/. To publish from the repository root, run:\n'
 printf 'gh release create v%s build/release/AQP-Display.dmg build/release/AQP-Display-app-arm64.tar.gz build/release/aqp-display-cli-arm64.tar.gz build/release/SHA256SUMS --target %s --generate-notes\n' \
   "$version" "$commit"
+printf '\nA published release cannot be changed: check the files above first. Then update the Homebrew formula:\n'
+printf 'scripts/update-formula.sh %s   # copy build/release/aqp-display.rb to Formula/ in the tap and push it\n' "$version"
+printf 'scripts/update-formula.sh --check %s\n' "$version"
