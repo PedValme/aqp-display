@@ -157,23 +157,24 @@ struct BrightnessTests {
     @Test func launchWakeAndReconnectRestoreButAModeChangeDoesNot() async throws {
         let fixture = Fixture()
         let device = fixture.device
-        let menu = BrightnessMenuModel(makeControl: { fixture.control(for: $0) })
+        // The checks after each restore run to their end here, so none of them explains the next step.
+        let menu = BrightnessMenuModel(makeControl: { fixture.control(for: $0, wait: Fixture.noWait) })
         try fixture.preferences.save(60, for: fixture.display)
 
         func settle(_ displays: [DisplayInfo], monitorAt current: UInt16 = 71) async {
             device.setReading(current: current, maximum: 100)
             menu.displaysChanged(displays)
-            await menu.row(for: fixture.display)?.control.waitForIdle()
+            await menu.row(for: fixture.display)?.control.waitForIdle(includingRestoreChecks: true)
         }
 
         await settle([fixture.display])
         #expect(device.writes == [60], "launch")
-        // The checks that follow a restore are over; a scale change must not start another.
-        menu.row(for: fixture.display)?.control.setEditing(true)
-        menu.row(for: fixture.display)?.control.setEditing(false)
         await settle([fixture.display])
         #expect(device.writes == [60], "mode change")
-        menu.suspend()
+        menu.willSleep()
+        await settle([fixture.display])
+        #expect(device.writes == [60], "asleep")
+        menu.didWake()
         await settle([fixture.display])
         #expect(device.writes == [60, 60], "wake")
         menu.displayRemoved(fixture.display.id)
@@ -181,11 +182,59 @@ struct BrightnessTests {
         #expect(device.writes == [60, 60, 60], "replug within one settle")
         // A closed laptop: its only display leaves, the Mac sleeps, and the display returns with the wake.
         menu.displayRemoved(fixture.display.id)
-        menu.suspend()
+        menu.willSleep()
+        menu.didWake()
         await settle([])
         await settle([fixture.display])
         #expect(device.writes == [60, 60, 60, 60], "replug across a sleep")
         #expect(try fixture.preferences.savedPercent(for: fixture.display) == 60)
+    }
+
+    // The monitor loads its preset after the slider moved within the checks.
+    @Test(arguments: [false, true])
+    func aSliderMoveDuringTheChecksIsKeptToo(drags: Bool) async throws {
+        let fixture = Fixture()
+        let device = fixture.device
+        let time = ManualBrightnessChecks()
+        let control = try #require(fixture.control(wait: time.wait))
+        try fixture.preferences.save(60, for: fixture.display)
+        control.requestRead(.restore)
+        await control.waitForIdle()
+        #expect(device.writes == [153])
+
+        if drags { control.setEditing(true) }
+        control.setPercent(40)
+        if drags { control.setEditing(false) }
+        await control.waitForIdle()
+        #expect(try fixture.preferences.savedPercent(for: fixture.display) == 40)
+        device.setReading(current: 71, maximum: 100)
+        time.finish()
+        await control.waitForIdle(includingRestoreChecks: true)
+        #expect(device.writes.last == 40)
+        #expect(control.value == .available(percent: 40))
+        #expect(try fixture.preferences.savedPercent(for: fixture.display) == 40)
+    }
+
+    @Test func aMonitorThatIgnoresTheRestoreDoesNotReplaceTheSavedValue() async throws {
+        let fixture = Fixture()
+        let device = fixture.device
+        let control = try #require(fixture.control(wait: Fixture.noWait))
+        try fixture.preferences.save(60, for: fixture.display)
+        device.setIgnoringWrites(true)
+        control.requestRead(.restore)
+        await control.waitForIdle(includingRestoreChecks: true)
+        control.requestRead(.menuOpened)
+        await control.waitForIdle()
+        #expect(try fixture.preferences.savedPercent(for: fixture.display) == 60)
+
+        // The next restore starts afresh, and once it works the monitor's level is adopted again.
+        device.setIgnoringWrites(false)
+        control.requestRead(.restore)
+        await control.waitForIdle(includingRestoreChecks: true)
+        device.setReading(current: 30, maximum: 100)
+        control.requestRead(.menuOpened)
+        await control.waitForIdle()
+        #expect(try fixture.preferences.savedPercent(for: fixture.display) == 30)
     }
 
     @Test func aMonitorWhoseSliderWasNeverUsedIsNotTouched() async throws {
@@ -380,9 +429,9 @@ struct BrightnessTests {
         #expect(try fixture.preferences.savedPercent(for: fixture.display) == 20)
     }
 
-    @Test func dragCancelsRestoreEvenWithoutAnAdjustment() async throws {
+    @Test func aDragHoldsTheRestoreAndReleasingItUnchangedResumesIt() async throws {
         let fixture = Fixture()
-        let control = try #require(fixture.control(wait: Fixture.pauseRestoreChecks))
+        let control = try #require(fixture.control())
         defer { control.suspend() }
         try fixture.preferences.save(60, for: fixture.display)
         fixture.device.setFailingWrites(true)
@@ -390,11 +439,13 @@ struct BrightnessTests {
         await control.waitForIdle()
 
         control.setEditing(true)
-        control.setEditing(false)
         fixture.device.setFailingWrites(false)
         control.requestRead(.displayChange)
         await control.waitForIdle()
         #expect(fixture.device.writes.isEmpty)
+        control.setEditing(false)
+        await control.waitForIdle()
+        #expect(fixture.device.writes == [153])
         #expect(try fixture.preferences.savedPercent(for: fixture.display) == 60)
     }
 
@@ -477,6 +528,8 @@ private final class Fixture {
                           read: device.read, write: device.write, wait: wait)
     }
 
+    nonisolated static func noWait(_ duration: Duration) async {}
+
     // Other waits pass at once; the checks after a reconnect run only in the tests that ask for them.
     nonisolated static func pauseRestoreChecks(_ duration: Duration) async {
         if duration == .seconds(2) { try? await Task.sleep(for: .seconds(3600)) }
@@ -489,6 +542,7 @@ private final class FakeBrightnessDevice: Sendable {
         var failRead = false
         var readCount = 0
         var failWrite = false
+        var ignoreWrites = false
         var writes: [UInt16] = []
         var writesByDisplay: [UInt32: [UInt16]] = [:]
         var beforeRead: (@Sendable () -> Void)?
@@ -513,7 +567,7 @@ private final class FakeBrightnessDevice: Sendable {
     func write(_ raw: UInt16, _ display: DisplayInfo) throws {
         try state.withLock {
             if $0.failWrite { throw CocoaError(.fileWriteUnknown) }
-            $0.reading = BrightnessReading(current: raw, maximum: $0.reading.maximum)!
+            if !$0.ignoreWrites { $0.reading = BrightnessReading(current: raw, maximum: $0.reading.maximum)! }
             $0.writes.append(raw)
             $0.writesByDisplay[display.id, default: []].append(raw)
         }
@@ -527,12 +581,28 @@ private final class FakeBrightnessDevice: Sendable {
         state.withLock { $0.failWrite = fail }
     }
 
+    func setIgnoringWrites(_ ignore: Bool) {
+        state.withLock { $0.ignoreWrites = ignore }
+    }
+
     func setFailingReads(_ fail: Bool) {
         state.withLock { $0.failRead = fail }
     }
 
     func beforeNextRead(_ action: @escaping @Sendable () -> Void) {
         state.withLock { $0.beforeRead = action }
+    }
+}
+
+/// Holds the checks after a restore until the test lets them run; every other wait passes at once.
+private final class ManualBrightnessChecks: Sendable {
+    private let open = OSAllocatedUnfairLock(initialState: false)
+
+    func finish() { open.withLock { $0 = true } }
+
+    @Sendable func wait(_ duration: Duration) async {
+        guard duration == .seconds(2) else { return }
+        while !open.withLock({ $0 }), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
     }
 }
 

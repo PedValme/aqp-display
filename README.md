@@ -179,10 +179,13 @@ their picture mode's brightness a few seconds after coming back; you may see the
 What this means for the monitor's own buttons:
 - If you change the brightness with them and then open the menu, the app keeps the new level.
 - **If you do not open the menu, the next wake, reconnect or launch puts back the previous level.**
-- A change made with them during those 20 seconds is undone.
+- A change made with them during those 20 seconds is undone. A move of the slider is kept.
 
-If you never move a monitor's slider, the app never changes its brightness. To go back to that, quit the app, delete
-`~/Library/Application Support/aqp-display/brightness.json` and open it again.
+If a monitor did not accept the saved level, the app keeps it for the next time instead of taking the monitor's.
+
+If you never move a monitor's slider, the app never changes its brightness. The one exception is two identical monitors
+that report the same serial number: they share the saved level while only one of them is connected. To forget all
+levels, quit the app, delete `~/Library/Application Support/aqp-display/brightness.json` and open it again.
 
 ## Switching the monitor's input (DDC/CI)
 

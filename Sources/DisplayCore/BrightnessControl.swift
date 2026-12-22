@@ -58,6 +58,8 @@ public final class BrightnessControl {
     private static let restoreChecks = 10
     private var restoreChecksRemaining: Int?
     private var restoreReached = false
+    // The slider moved or was held during the checks: they start again for the level it leaves.
+    private var checksInterrupted = false
     // A restore ended without reaching the monitor: its own level must not replace the saved one.
     private var keepsSavedValue = false
     private var restoreCheck: Task<Void, Never>?
@@ -90,6 +92,7 @@ public final class BrightnessControl {
         pendingRead = nil
         pendingWrite = nil
         abandonRestore()
+        checksInterrupted = false
         editing = false
         changedDuringEdit = false
         onChange?()
@@ -119,9 +122,12 @@ public final class BrightnessControl {
         revision.withLock { $0.edit += 1 }
         if active {
             changedDuringEdit = false
-            abandonRestore()
+            interruptChecks()
         } else if changedDuringEdit, case let .available(percent) = value {
             setPercent(percent)
+        } else if checksInterrupted {
+            checksInterrupted = false
+            requestRead(.restore)
         }
         start()
     }
@@ -129,7 +135,7 @@ public final class BrightnessControl {
     public func setPercent(_ percent: Double) {
         guard !suspended, let reading, percent.isFinite else { return }
         let percent = min(100, max(0, percent))
-        cancelRestore()
+        interruptChecks()
         keepsSavedValue = false
         revision.withLock { $0.input += 1 }
         value = .available(percent: percent)
@@ -213,6 +219,11 @@ public final class BrightnessControl {
         onChange?()
     }
 
+    private func interruptChecks() {
+        if restoreChecksRemaining != nil { checksInterrupted = true }
+        cancelRestore()
+    }
+
     private func abandonRestore() {
         if restoreChecksRemaining != nil { keepsSavedValue = !restoreReached }
         cancelRestore()
@@ -277,8 +288,13 @@ public final class BrightnessControl {
         case .success:
             error = nil
             if next.restoring {
-                restoreReached = true
+                // Only a matching read says it reached the monitor: some accept a write and ignore it.
                 value = .available(percent: next.percent)
+                scheduleRestoreCheck()
+            } else if next.save, checksInterrupted, !editing, revision.withLock({ $0.input == stamp.input }) {
+                checksInterrupted = false
+                restoreChecksRemaining = Self.restoreChecks
+                restoreReached = false
                 scheduleRestoreCheck()
             }
         }

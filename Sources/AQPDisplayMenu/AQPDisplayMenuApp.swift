@@ -39,11 +39,11 @@ final class MenuAppDelegate: NSObject, NSApplicationDelegate {
             model.monitoringError = "Could not monitor display changes (Core Graphics error \(result.rawValue))."
         }
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
-            observe(name) { $0.brightness.suspend() }
+            observe(name) { $0.brightness.willSleep() }
         }
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
             observe(name) {
-                $0.brightness.suspend()
+                $0.brightness.didWake()
                 $0.scheduleReapply()
             }
         }

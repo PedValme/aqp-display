@@ -7,6 +7,8 @@ import SwiftUI
 @MainActor
 final class BrightnessMenuModel {
     private var rows: [CGDirectDisplayID: BrightnessRowModel] = [:]
+    // Nothing is written while the screens sleep. Opening the menu also ends it, in case a wake notification was missed.
+    private var asleep = false
     private let makeControl: (DisplayInfo) -> BrightnessControl?
 
     init(makeControl: @escaping (DisplayInfo) -> BrightnessControl? = { BrightnessControl(display: $0) }) {
@@ -18,8 +20,9 @@ final class BrightnessMenuModel {
         return row
     }
 
-    /// Returns whether a control is still suspended: the displays must settle again, in case a wake notification was missed.
+    /// Returns whether a control is still suspended: the displays must settle again.
     func menuOpened() -> Bool {
+        asleep = false
         for row in rows.values { row.control.requestRead(.menuOpened) }
         return rows.values.contains { $0.control.suspended }
     }
@@ -29,6 +32,7 @@ final class BrightnessMenuModel {
     }
 
     func displaysChanged(_ displays: [DisplayInfo]) {
+        guard !asleep else { return }
         let external = displays.filter { !$0.isBuiltin }
         for id in Set(rows.keys).subtracting(external.map(\.id)) {
             rows.removeValue(forKey: id)?.control.suspend()
@@ -45,7 +49,17 @@ final class BrightnessMenuModel {
         }
     }
 
-    /// Ends every operation on sleep, wake and quit; the next `displaysChanged` restores the saved values.
+    func willSleep() {
+        asleep = true
+        suspend()
+    }
+
+    func didWake() {
+        asleep = false
+        suspend()
+    }
+
+    /// Ends every operation; the next `displaysChanged` restores the saved values.
     func suspend() {
         for row in rows.values { row.control.suspend() }
     }
