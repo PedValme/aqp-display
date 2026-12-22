@@ -284,7 +284,13 @@ public final class BrightnessControl {
         case .skipped: return
         case .failure(let message):
             error = message
-            if next.restoring { scheduleRestoreCheck() }
+            if next.restoring {
+                scheduleRestoreCheck()
+            } else if checksInterrupted, !editing, pendingWrite == nil {
+                // The move did not take: go back to looking after the saved level.
+                checksInterrupted = false
+                requestRead(.restore)
+            }
         case .success:
             error = nil
             if next.restoring {

@@ -20,11 +20,12 @@ final class BrightnessMenuModel {
         return row
     }
 
-    /// Returns whether a control is still suspended: the displays must settle again.
+    /// Returns whether the displays must settle again: a wake was missed or a control is still suspended.
     func menuOpened() -> Bool {
+        let missedWake = asleep
         asleep = false
         for row in rows.values { row.control.requestRead(.menuOpened) }
-        return rows.values.contains { $0.control.suspended }
+        return missedWake || rows.values.contains { $0.control.suspended }
     }
 
     func displayRemoved(_ id: CGDirectDisplayID) {

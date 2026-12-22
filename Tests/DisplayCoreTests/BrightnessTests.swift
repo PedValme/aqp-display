@@ -365,24 +365,63 @@ struct BrightnessTests {
         #expect(try fixture.preferences.savedPercent(for: fixture.display) == 60)
     }
 
-    @Test func aSliderStepEndsARestore() async throws {
+    @Test func aFailedSliderStepDuringTheChecksLeavesTheSavedLevelInCharge() async throws {
         let fixture = Fixture()
-        let control = try #require(fixture.control(wait: Fixture.pauseRestoreChecks))
-        defer { control.suspend() }
+        let device = fixture.device
+        let time = ManualBrightnessChecks()
+        let control = try #require(fixture.control(wait: time.wait))
         try fixture.preferences.save(60, for: fixture.display)
-        fixture.device.setFailingWrites(true)
         control.requestRead(.restore)
         await control.waitForIdle()
+
+        device.setFailingWrites(true)
+        control.setPercent(40)
+        await control.waitForIdle()
+        device.setFailingWrites(false)
+        device.setReading(current: 71, maximum: 100)
+        time.finish()
+        await control.waitForIdle(includingRestoreChecks: true)
+        #expect(device.writes == [153, 60])
+        #expect(try fixture.preferences.savedPercent(for: fixture.display) == 60)
+    }
+
+    @Test func openingTheMenuAfterAMissedWakeFindsANewMonitor() async throws {
+        let fixture = Fixture()
+        let menu = BrightnessMenuModel(makeControl: { fixture.control(for: $0) })
+        menu.displaysChanged([])
+        menu.willSleep()
+        menu.displaysChanged([fixture.display])
+        #expect(menu.row(for: fixture.display) == nil)
+        #expect(menu.menuOpened())
+        menu.displaysChanged([fixture.display])
+        #expect(menu.row(for: fixture.display) != nil)
+    }
+
+    @Test func aSliderStepReplacesTheLevelBeingRestored() async throws {
+        let fixture = Fixture()
+        let device = fixture.device
+        let time = ManualBrightnessChecks()
+        let control = try #require(fixture.control(wait: time.wait))
+        try fixture.preferences.save(60, for: fixture.display)
+        device.setFailingWrites(true)
+        control.requestRead(.restore)
+        await control.waitForIdle()
+        #expect(control.error != nil)
+
+        device.setFailingWrites(false)
         control.setPercent(20)
         await control.waitForIdle()
+        time.finish()
+        await control.waitForIdle(includingRestoreChecks: true)
+        #expect(device.writes == [51])
+        #expect(control.error == nil)
+        #expect(try fixture.preferences.savedPercent(for: fixture.display) == 20)
 
-        fixture.device.setFailingWrites(false)
-        control.requestRead(.displayChange)
-        await control.waitForIdle()
-        #expect(fixture.device.writes.isEmpty)
+        // With the checks over, a change made on the monitor is adopted.
+        device.setReading(current: 30, maximum: 100)
         control.requestRead(.menuOpened)
         await control.waitForIdle()
-        #expect(try fixture.preferences.savedPercent(for: fixture.display) != 60)
+        #expect(try fixture.preferences.savedPercent(for: fixture.display) == 30)
     }
 
     @Test func suspendInvalidatesAReadEvenIfResumedBeforeItFinishes() async throws {
