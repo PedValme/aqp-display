@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4
+
+- Releases are now immutable: GitHub does not let the files or the tag of a published version change, so the
+  installer and Homebrew always get the files published with it. The app and the CLI work as in 0.1.3.
+
 ## 0.1.3
 
 - Fall back to a LaunchAgent when macOS rejects **Open at Login** registration for the app (#8).
