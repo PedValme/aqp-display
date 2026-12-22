@@ -2,8 +2,8 @@
 
 ## 0.1.4
 
-- Releases are now immutable: GitHub does not let the files or the tag of a published version change, so the
-  installer and Homebrew always get the files published with it. The app and the CLI work as in 0.1.3.
+- From this version on, releases are immutable: GitHub does not let their files or tag change once published. The app
+  and the CLI work as in 0.1.3.
 
 ## 0.1.3
 
