@@ -35,7 +35,8 @@ struct MenuContent: View {
                         ForEach(orderedDisplays, id: \.id) { display in
                             DisplayScaleControls(display: display, show1xSizes: show1xSizes,
                                                  favorites: model.favoritesByDisplay[display.id] ?? [],
-                                                 scaleList: ScaleListControls(model: model, display: display)) { selection in
+                                                 scaleList: ScaleListControls(model: model, display: display),
+                                                 brightness: model.brightness.row(for: display)) { selection in
                                 model.apply(selection, to: display)
                             } toggleFavorite: { selection in
                                 model.toggleFavorite(selection, for: display)
@@ -79,6 +80,7 @@ struct MenuContent: View {
             model.refreshFavorites()
             model.refreshLoginItemStatus()
             model.refreshScaleListOptions()
+            model.brightness.menuOpened()
         }
     }
 
@@ -167,6 +169,7 @@ private struct DisplayScaleControls: View {
     let show1xSizes: Bool
     let favorites: Set<ScaleSelection>
     let scaleList: ScaleListControls
+    let brightness: BrightnessRowModel?
     let apply: (ScaleSelection) -> Void
     let toggleFavorite: (ScaleSelection) -> Void
 
@@ -211,6 +214,10 @@ private struct DisplayScaleControls: View {
             } else {
                 Text("Current scale unavailable")
                     .foregroundStyle(.secondary)
+            }
+            if let brightness {
+                BrightnessRow(model: brightness, name: display.name)
+                    .id(ObjectIdentifier(brightness))
             }
             let options = scaleOptions(for: display, show1xSizes: show1xSizes)
             let favoriteOptions = favorites.isEmpty ? [] : (show1xSizes ? options : scaleOptions(for: display, show1xSizes: true))

@@ -7,6 +7,7 @@ macOS offers few sharp ("HiDPI") sizes on monitors that are not 4K or 5K, such a
 panels. aqp-display writes a finer scale list for your monitor, lets you pick any of those sizes from the menu bar or
 the command line, remembers the choice per display, and switches the monitor's input over DDC/CI, so a script or a
 Stream Deck button can move a shared monitor between your Mac and another computer.
+The menu also adjusts brightness on external monitors that report it over DDC/CI.
 
 <p align="center">
   <picture>
@@ -26,6 +27,8 @@ Stream Deck button can move a shared monitor between your Mac and another comput
 - DDC uses Apple's private `IOAVService` functions. A macOS update can break them; fixes are best effort.
 - Not on the App Store. Release builds are signed ad hoc and are not notarized.
 - Some monitors or TVs ignore DDC writes (some TVs reject them over HDMI), and some answer reads incorrectly.
+  The brightness slider requires a valid brightness reply. A grey line tells you when the DDC connection fails
+  or when the monitor does not report brightness.
 
 ## Install
 
@@ -164,6 +167,13 @@ aqp-display reapply                     # re-apply every display's saved size
 A display is selected by its numeric ID, `main`, or a case-insensitive part of its name. The menu app re-applies each
 display's saved size at launch, after a reconnect or wake.
 
+## Adjusting an external monitor's brightness
+
+The brightness slider sits under the current scale in the menu. Drag it or use the keyboard or VoiceOver to adjust
+brightness. The app saves the percentage after a successful adjustment. When you open the menu after using the
+monitor's own buttons, the app reads that level and updates any existing saved value. It restores saved brightness
+only when the monitor reconnects while the Mac is awake. The monitor keeps its own level at launch and after wake.
+
 ## Switching the monitor's input (DDC/CI)
 
 ```sh
@@ -185,7 +195,8 @@ For a Stream Deck, a shortcut or another GUI app, call the CLI by its full path,
 apps start with a minimal `PATH`.
 
 ## Files it writes
-- `~/Library/Application Support/aqp-display/`: saved sizes, favorites and override backups.
+- `~/Library/Application Support/aqp-display/`: saved sizes, favorites, brightness settings (`brightness.json`)
+  and override backups.
 - `/Library/Displays/Contents/Resources/Overrides/DisplayVendorID-<vid>/DisplayProductID-<pid>`: only on
   `override install` or `override undo`, with your administrator password.
 

@@ -28,7 +28,8 @@ struct DDCService {
     let location: String?
 
     static func matching(
-        _ display: DisplayInfo, in services: [DDCService], otherOnlineDisplays: [EDIDIdentity] = []
+        _ display: DisplayInfo, in services: [DDCService], otherOnlineDisplays: [EDIDIdentity] = [],
+        requireLocation: Bool = false
     ) throws -> any DDCTransport {
         let matches = services.filter { service in
             let identity = service.identity
@@ -38,7 +39,7 @@ struct DDCService {
         let hasOnlineModelPeer = display.serial == 0 && otherOnlineDisplays.contains {
             $0.vendor == display.vendor && $0.product == display.product
         }
-        let requiresLocation = display.hasDuplicateIdentity == true || hasOnlineModelPeer || matches.count > 1
+        let requiresLocation = requireLocation || display.hasDuplicateIdentity == true || hasOnlineModelPeer || matches.count > 1
         if requiresLocation, display.location == nil {
             throw DDCServiceMatchError.ambiguous(display.name)
         }

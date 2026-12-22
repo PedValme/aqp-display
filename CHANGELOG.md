@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Adjust supported external monitors' brightness in the menu. Brightness is saved per monitor after adjustment
+  and restored when that monitor reconnects while the Mac is awake.
+
 ## 0.1.4
 
 - From this version on, releases are immutable: GitHub does not let their files or tag change once published. The app

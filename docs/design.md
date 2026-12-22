@@ -36,6 +36,12 @@ A macOS menu-bar app and CLI for HiDPI scaling and the monitor input switch on A
 - **Input switch.** `ddc get|set` and `input` use `IOAVService` on the EDID-matched display. Writes need confirmation
   or `--yes`. The input switch reads VCP 0x60 back and prints `(confirmed, current=N)` or `(unconfirmed)`. Both exit
   with status 0. Automation (a Stream Deck plugin, a shortcut) calls the CLI at `~/.local/bin/aqp-display`.
+- **Brightness.** The menu reads VCP 0x10 on external displays when it opens and when displays change. The slider
+  uses the monitor's reported maximum. DDC reads and writes run serially off the main actor, with one pending slider
+  value per monitor and a 100 ms interval after each write. The app rechecks the EDID and port before writing.
+  A successful release or discrete adjustment saves the percentage by display preference key. Menu-open reads
+  update existing entries after a change on the monitor. Only an awake reconnect restores a saved percentage.
+  Presence is tracked on settled display snapshots, with sleep and wake transitions excluded.
 - **Power.** Out of scope: the app never cuts a display's signal or disconnects it on its own (see Technical
   findings); a power-mode write happens only when the user runs `ddc set … 0xd6 … --allow-power`.
 - **Install.** Built locally, signed ad hoc: the CLI with `scripts/install-cli.sh`, the menu app with

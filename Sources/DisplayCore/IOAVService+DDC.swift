@@ -47,7 +47,7 @@ struct IOAVServiceTransport: DDCTransport {
         return bytes
     }
 
-    static func matching(_ display: DisplayInfo) throws -> any DDCTransport {
+    static func matching(_ display: DisplayInfo, requireLocation: Bool = false) throws -> any DDCTransport {
         guard hasRequiredSymbols else { throw DDCUnavailableError() }
         var iterator: io_iterator_t = 0
         let status = IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("DCPAVServiceProxy"), &iterator)
@@ -81,7 +81,8 @@ struct IOAVServiceTransport: DDCTransport {
             guard online.contains(display.id) else { throw DDCServiceMatchError.noMatch(display.name) }
             otherOnlineDisplays = online.filter { $0 != display.id }.map(EDIDIdentity.init(displayID:))
         }
-        return try DDCService.matching(display, in: services, otherOnlineDisplays: otherOnlineDisplays)
+        return try DDCService.matching(display, in: services, otherOnlineDisplays: otherOnlineDisplays,
+                                       requireLocation: requireLocation)
     }
 }
 
