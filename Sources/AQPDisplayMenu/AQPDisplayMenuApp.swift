@@ -38,11 +38,16 @@ final class MenuAppDelegate: NSObject, NSApplicationDelegate {
         if !registered {
             model.monitoringError = "Could not monitor display changes (Core Graphics error \(result.rawValue))."
         }
-        observeSleep(NSWorkspace.willSleepNotification, .system, waking: false)
-        observeSleep(NSWorkspace.didWakeNotification, .system, waking: true)
-        observeSleep(NSWorkspace.screensDidSleepNotification, .screens, waking: false)
-        observeSleep(NSWorkspace.screensDidWakeNotification, .screens, waking: true)
-        model.refresh(starting: true)
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
+            observe(name) { $0.brightness.suspend() }
+        }
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            observe(name) {
+                $0.brightness.suspend()
+                $0.scheduleReapply()
+            }
+        }
+        model.refresh()
         model.scheduleReapply()
     }
 
@@ -54,19 +59,12 @@ final class MenuAppDelegate: NSObject, NSApplicationDelegate {
         model.stopMonitoring()
     }
 
-    private func observeSleep(
-        _ name: Notification.Name, _ source: BrightnessSleepSource, waking: Bool
-    ) {
+    private func observe(_ name: Notification.Name, _ action: @escaping @MainActor @Sendable (MenuModel) -> Void) {
         let observer = NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) {
             [weak self] _ in
             MainActor.assumeIsolated {
                 guard let model = self?.model else { return }
-                if waking {
-                    model.brightness.didWake(source)
-                    model.scheduleReapply()
-                } else {
-                    model.brightness.willSleep(source)
-                }
+                action(model)
             }
         }
         workspaceObservers.append(observer)
@@ -155,10 +153,9 @@ final class MenuModel: ObservableObject {
         loginItemService?.openLoginItemsSettings()
     }
 
-    func refresh(starting: Bool = false) {
+    func refresh() {
         do {
             displays = try provider.displays()
-            if starting { brightness.displaysChanged(displays, read: false) }
             refreshFavorites()
             refreshScaleListOptions()
         } catch {
@@ -180,7 +177,7 @@ final class MenuModel: ObservableObject {
 
     func stopMonitoring() {
         pendingReapply?.cancel()
-        brightness.stop()
+        brightness.suspend()
     }
 
     private func refreshAndReapply() {

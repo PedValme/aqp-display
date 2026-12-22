@@ -5,7 +5,7 @@ import os
 @MainActor
 public final class BrightnessControl {
     public enum ReadReason: Int, Sendable {
-        case displayChange, menuOpened, reconnect
+        case displayChange, menuOpened, restore
     }
 
     public enum Value: Equatable {
@@ -51,11 +51,10 @@ public final class BrightnessControl {
     private var reading: BrightnessReading?
     private var editing = false
     private var changedDuringEdit = false
-    private var readMenuOnResume = false
     private var pendingRead: ReadReason?
     private var pendingWrite: Write?
-    // After a reconnect the saved level is checked every two seconds for about twenty: a monitor can be slow to answer,
-    // or load its own preset seconds after it came back (measured: about eight seconds after the last hotplug).
+    // After a launch, wake or reconnect the saved level is checked every two seconds for about twenty: a monitor can
+    // be slow to answer, or load its own preset seconds after it came back (measured: about eight seconds).
     private static let restoreChecks = 10
     private var restoreChecksRemaining: Int?
     private var restoreReached = false
@@ -99,19 +98,12 @@ public final class BrightnessControl {
     public func resume() {
         guard suspended else { return }
         suspended = false
-        if readMenuOnResume {
-            readMenuOnResume = false
-            requestRead(.menuOpened)
-        }
         onChange?()
     }
 
     public func requestRead(_ reason: ReadReason) {
-        if suspended {
-            if reason == .menuOpened { readMenuOnResume = true }
-            return
-        }
-        if reason == .reconnect, !editing {
+        guard !suspended else { return }
+        if reason == .restore, !editing {
             restoreChecksRemaining = Self.restoreChecks
             restoreReached = false
             keepsSavedValue = false

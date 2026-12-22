@@ -2,25 +2,10 @@ import CoreGraphics
 import DisplayCore
 import SwiftUI
 
+/// Keeps one control per external display. A display that is new here, or whose control was suspended by its removal or
+/// by sleep, gets its saved brightness back: at launch, after a reconnect and on wake.
 @MainActor
 final class BrightnessMenuModel {
-    fileprivate struct Connection: Hashable {
-        let vendor: UInt32
-        let product: UInt32
-        let serial: UInt32
-        let location: String?
-        let fallbackID: CGDirectDisplayID?
-
-        init(_ display: DisplayInfo) {
-            vendor = display.vendor
-            product = display.product
-            serial = display.serial
-            location = display.location
-            fallbackID = location == nil ? display.id : nil
-        }
-    }
-
-    private var presence = BrightnessPresence<Connection> { [$0.vendor, $0.product, $0.serial] }
     private var rows: [CGDirectDisplayID: BrightnessRowModel] = [:]
     private let makeControl: (DisplayInfo) -> BrightnessControl?
 
@@ -33,51 +18,35 @@ final class BrightnessMenuModel {
         return row
     }
 
-    @discardableResult
+    /// Returns whether a control is still suspended: the displays must settle again, in case a wake notification was missed.
     func menuOpened() -> Bool {
-        let needsSettle = presence.menuOpened()
         for row in rows.values { row.control.requestRead(.menuOpened) }
-        return needsSettle
+        return rows.values.contains { $0.control.suspended }
     }
 
     func displayRemoved(_ id: CGDirectDisplayID) {
-        guard let row = rows[id] else { return }
-        presence.didRemove(row.connection)
-        row.control.suspend()
+        rows[id]?.control.suspend()
     }
 
-    func willSleep(_ source: BrightnessSleepSource) {
-        presence.willSleep(source)
-        stop()
-    }
-
-    func didWake(_ source: BrightnessSleepSource) {
-        presence.didWake(source)
-        stop()
-    }
-
-    func displaysChanged(_ displays: [DisplayInfo], read: Bool = true) {
-        guard !presence.isSleeping else { return }
+    func displaysChanged(_ displays: [DisplayInfo]) {
         let external = displays.filter { !$0.isBuiltin }
-        let ids = Set(external.map(\.id))
-        let returned = presence.settle(Set(external.map(Connection.init)))
-        for id in Set(rows.keys).subtracting(ids) {
+        for id in Set(rows.keys).subtracting(external.map(\.id)) {
             rows.removeValue(forKey: id)?.control.suspend()
         }
         for display in external {
-            if row(for: display) == nil {
+            let known = row(for: display)
+            if known == nil {
                 rows[display.id]?.control.suspend()
-                rows[display.id] = makeControl(display).map { BrightnessRowModel(display: display, control: $0) }
+                rows[display.id] = makeControl(display).map(BrightnessRowModel.init)
             }
-            guard let row = rows[display.id] else { continue }
-            row.control.resume()
-            if read {
-                row.control.requestRead(returned.contains(row.connection) ? .reconnect : .displayChange)
-            }
+            let returned = known?.control.suspended ?? true
+            rows[display.id]?.control.resume()
+            rows[display.id]?.control.requestRead(returned ? .restore : .displayChange)
         }
     }
 
-    func stop() {
+    /// Ends every operation on sleep, wake and quit; the next `displaysChanged` restores the saved values.
+    func suspend() {
         for row in rows.values { row.control.suspend() }
     }
 }
@@ -85,14 +54,12 @@ final class BrightnessMenuModel {
 @MainActor
 final class BrightnessRowModel: ObservableObject {
     let control: BrightnessControl
-    fileprivate let connection: BrightnessMenuModel.Connection
     @Published private(set) var value: BrightnessControl.Value = .loading
     @Published private(set) var error: String?
     @Published private(set) var suspended = false
 
-    init(display: DisplayInfo, control: BrightnessControl) {
+    init(control: BrightnessControl) {
         self.control = control
-        connection = BrightnessMenuModel.Connection(display)
         control.onChange = { [weak self] in
             guard let self else { return }
             self.value = self.control.value

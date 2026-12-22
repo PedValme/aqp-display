@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- Adjust supported external monitors' brightness in the menu. Brightness is saved per monitor after adjustment
-  and restored when that monitor reconnects while the Mac is awake.
+- Adjust the brightness of external monitors from the menu, on monitors that report it over DDC/CI. The app remembers
+  the last level set with the slider and brings it back when the monitor reconnects, on wake and when the app opens. A
+  change made with the monitor's own buttons is kept only if you open the menu afterwards (see the README).
 
 ## 0.1.4
 

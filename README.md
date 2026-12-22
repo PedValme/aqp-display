@@ -169,11 +169,20 @@ display's saved size at launch, after a reconnect or wake.
 
 ## Adjusting an external monitor's brightness
 
-The brightness slider sits under the current scale in the menu. Drag it or use the keyboard or VoiceOver to adjust
-brightness. The app saves the percentage after a successful adjustment. When you open the menu after using the
-monitor's own buttons, the app reads that level and updates any existing saved value. Reconnecting the monitor while
-the Mac is awake restores the saved level. The monitor keeps its own level at launch and on its first return after
-sleep, even if it was unplugged during sleep.
+Each external monitor that reports its brightness over DDC/CI has a slider under its current scale in the menu. It can
+work even when the monitor's own menu locks brightness in some picture modes.
+
+**The app always brings back the last brightness you set with the slider**: when the monitor reconnects, when the Mac or
+its screens wake, and when the app opens. It then checks the level for about 20 seconds, because some monitors load
+their picture mode's brightness a few seconds after coming back; you may see the brightness change and return.
+
+What this means for the monitor's own buttons:
+- If you change the brightness with them and then open the menu, the app keeps the new level.
+- **If you do not open the menu, the next wake, reconnect or launch puts back the previous level.**
+- A change made with them during those 20 seconds is undone.
+
+If you never move a monitor's slider, the app never changes its brightness. To go back to that, quit the app, delete
+`~/Library/Application Support/aqp-display/brightness.json` and open it again.
 
 ## Switching the monitor's input (DDC/CI)
 

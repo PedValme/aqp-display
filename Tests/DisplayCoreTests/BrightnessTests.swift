@@ -132,95 +132,73 @@ struct BrightnessTests {
         #expect(fixture.device.writes.isEmpty)
     }
 
-    @Test func reconnectWritesOnlyADifferingSavedValue() async throws {
+    @Test func restoringWritesOnlyADifferingSavedValue() async throws {
         let fixture = Fixture()
         let control = try #require(fixture.control())
         fixture.device.setReading(current: 4, maximum: 8)
-        control.requestRead(.reconnect)
+        control.requestRead(.restore)
         await control.waitForIdle()
         #expect(fixture.device.writes.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: fixture.url.path))
 
         try fixture.preferences.save(50, for: fixture.display)
-        control.requestRead(.reconnect)
+        control.requestRead(.restore)
         await control.waitForIdle()
         #expect(fixture.device.writes.isEmpty)
 
         fixture.device.setReading(current: 2, maximum: 8)
-        control.requestRead(.reconnect)
+        control.requestRead(.restore)
         await control.waitForIdle()
         #expect(fixture.device.writes == [4])
         #expect(control.value == .available(percent: 50))
         #expect(try fixture.preferences.savedPercent(for: fixture.display) == 50)
     }
 
-    @Test func launchAndSleepTransitionsNeverRestoreBrightness() async throws {
+    @Test func launchWakeAndReconnectRestoreButAModeChangeDoesNot() async throws {
         let fixture = Fixture()
-        let control = try #require(fixture.control())
-        let id = fixture.display.id
-        var presence = BrightnessPresence<UInt32>()
+        let device = fixture.device
+        let menu = BrightnessMenuModel(makeControl: { fixture.control(for: $0) })
         try fixture.preferences.save(60, for: fixture.display)
 
-        func settle(_ ids: Set<UInt32>) async {
-            let returned = presence.settle(ids)
-            if ids.contains(id) {
-                control.requestRead(returned.contains(id) ? .reconnect : .displayChange)
-                await control.waitForIdle()
-            }
+        func settle(_ displays: [DisplayInfo], monitorAt current: UInt16 = 71) async {
+            device.setReading(current: current, maximum: 100)
+            menu.displaysChanged(displays)
+            await menu.row(for: fixture.display)?.control.waitForIdle()
         }
 
-        await settle([id])
-        presence.willSleep(.system)
-        presence.didWake(.system)
-        await settle([id])
-        presence.willSleep(.screens)
-        presence.willSleep(.system)
-        presence.didRemove(id)
+        await settle([fixture.display])
+        #expect(device.writes == [60], "launch")
+        // The checks that follow a restore are over; a scale change must not start another.
+        menu.row(for: fixture.display)?.control.setEditing(true)
+        menu.row(for: fixture.display)?.control.setEditing(false)
+        await settle([fixture.display])
+        #expect(device.writes == [60], "mode change")
+        menu.suspend()
+        await settle([fixture.display])
+        #expect(device.writes == [60, 60], "wake")
+        menu.displayRemoved(fixture.display.id)
+        await settle([fixture.display])
+        #expect(device.writes == [60, 60, 60], "replug within one settle")
+        // A closed laptop: its only display leaves, the Mac sleeps, and the display returns with the wake.
+        menu.displayRemoved(fixture.display.id)
+        menu.suspend()
         await settle([])
-        presence.didWake(.system)
-        await settle([])
-        presence.didWake(.screens)
-        presence.didRemove(id)
-        await settle([id])
+        await settle([fixture.display])
+        #expect(device.writes == [60, 60, 60, 60], "replug across a sleep")
+        #expect(try fixture.preferences.savedPercent(for: fixture.display) == 60)
+    }
+
+    @Test func aMonitorWhoseSliderWasNeverUsedIsNotTouched() async throws {
+        let fixture = Fixture()
+        let menu = BrightnessMenuModel(makeControl: { fixture.control(for: $0) })
+        menu.displaysChanged([fixture.display])
+        await menu.row(for: fixture.display)?.control.waitForIdle()
+        menu.suspend()
+        menu.displaysChanged([fixture.display])
+        _ = menu.menuOpened()
+        await menu.row(for: fixture.display)?.control.waitForIdle()
         #expect(fixture.device.writes.isEmpty)
-
-        // Both a debounced removal and a removal/return within one debounce are reconnects while awake.
-        await settle([])
-        await settle([id])
-        fixture.device.setReading(current: 128, maximum: 255)
-        presence.didRemove(id)
-        await settle([id])
-        #expect(fixture.device.writes == [153, 153])
-    }
-
-    // Unplugging a closed laptop's only display puts the Mac to sleep; plugging it back wakes it.
-    @Test(arguments: [false, true])
-    func aDisplayUnpluggedBeforeSleepReconnectsOnWake(settlesBeforeSleep: Bool) {
-        var presence = BrightnessPresence<Int>()
-        #expect(presence.settle([1, 2]).isEmpty)
-        presence.didRemove(1)
-        if settlesBeforeSleep { #expect(presence.settle([2]).isEmpty) }
-        presence.willSleep(.system)
-        presence.didRemove(2)
-        presence.didWake(.system)
-        #expect(presence.settle([1, 2]) == [1])
-    }
-
-    @Test(arguments: [false, true])
-    func lateWakeReturnIsIgnoredEvenAcrossAnotherSleep(sleepsAgain: Bool) {
-        var presence = BrightnessPresence<Int>()
-        #expect(presence.settle([1]).isEmpty)
-        presence.willSleep(.system)
-        presence.didWake(.system)
-        #expect(presence.settle([]).isEmpty)
-        if sleepsAgain {
-            presence.willSleep(.system)
-            presence.didWake(.system)
-            #expect(presence.settle([]).isEmpty)
-        }
-        #expect(presence.settle([1]) == [])
-        presence.didRemove(1)
-        #expect(presence.settle([1]) == [1])
+        #expect(!FileManager.default.fileExists(atPath: fixture.url.path))
     }
 
     @Test(arguments: [false, true])
@@ -231,7 +209,7 @@ struct BrightnessTests {
         try fixture.preferences.save(60, for: fixture.display)
         fixture.device.setFailingReads(readFails)
         fixture.device.setFailingWrites(!readFails)
-        control.requestRead(.reconnect)
+        control.requestRead(.restore)
         await control.waitForIdle()
         #expect(fixture.device.writes.isEmpty)
 
@@ -255,7 +233,7 @@ struct BrightnessTests {
         try fixture.preferences.save(60, for: fixture.display)
         fixture.device.setFailingReads(readsFail)
         fixture.device.setFailingWrites(!readsFail)
-        control.requestRead(.reconnect)
+        control.requestRead(.restore)
         await control.waitForIdle(includingRestoreChecks: true)
         #expect(intervals.withLock { $0.filter { $0 == .seconds(2) } }.count == 10)
         #expect(fixture.device.readCount == 11)
@@ -270,7 +248,7 @@ struct BrightnessTests {
         #expect(fixture.device.writes.isEmpty)
         #expect(try fixture.preferences.savedPercent(for: fixture.display) == 60)
 
-        control.requestRead(.reconnect)
+        control.requestRead(.restore)
         await control.waitForIdle(includingRestoreChecks: true)
         #expect(fixture.device.writes == [60])
 
@@ -292,7 +270,7 @@ struct BrightnessTests {
         device.setReading(current: 50, maximum: 100)
         let control = try #require(fixture.control(wait: presetAtThirdCheck))
         try fixture.preferences.save(90, for: fixture.display)
-        control.requestRead(.reconnect)
+        control.requestRead(.restore)
         await control.waitForIdle(includingRestoreChecks: true)
         #expect(device.writes == [90, 90])
         #expect(control.value == .available(percent: 90))
@@ -315,7 +293,7 @@ struct BrightnessTests {
         let control = try #require(fixture.control(wait: recover))
         try fixture.preferences.save(60, for: fixture.display)
         device.setFailingWrites(true)
-        control.requestRead(.reconnect)
+        control.requestRead(.restore)
         await control.waitForIdle(includingRestoreChecks: true)
         #expect(device.writes == [153])
         #expect(control.error == nil)
@@ -326,7 +304,7 @@ struct BrightnessTests {
         let control = try #require(fixture.control(wait: Fixture.pauseRestoreChecks))
         try fixture.preferences.save(60, for: fixture.display)
         fixture.device.setFailingWrites(true)
-        control.requestRead(.reconnect)
+        control.requestRead(.restore)
         await control.waitForIdle()
 
         control.suspend()
@@ -344,7 +322,7 @@ struct BrightnessTests {
         defer { control.suspend() }
         try fixture.preferences.save(60, for: fixture.display)
         fixture.device.setFailingWrites(true)
-        control.requestRead(.reconnect)
+        control.requestRead(.restore)
         await control.waitForIdle()
         control.setPercent(20)
         await control.waitForIdle()
@@ -356,26 +334,6 @@ struct BrightnessTests {
         control.requestRead(.menuOpened)
         await control.waitForIdle()
         #expect(try fixture.preferences.savedPercent(for: fixture.display) != 60)
-    }
-
-    @Test func aMonitorThatReturnsOnAnotherPortAfterWakeIsNotAReconnect() async throws {
-        let fixture = Fixture(display: ddcTestDisplay(serial: 100, location: "dispext0"))
-        let moved = ddcTestDisplay(serial: 100, location: "dispext1")
-        let menu = BrightnessMenuModel(makeControl: { fixture.control(for: $0) })
-        try fixture.preferences.save(60, for: fixture.display)
-        menu.displaysChanged([fixture.display], read: false)
-        menu.willSleep(.system)
-        menu.didWake(.system)
-        menu.displaysChanged([])
-        menu.displaysChanged([moved])
-        await menu.row(for: moved)?.control.waitForIdle()
-        #expect(fixture.device.writes.isEmpty)
-
-        menu.displayRemoved(moved.id)
-        #expect(menu.row(for: moved)?.suspended == true)
-        menu.displaysChanged([moved])
-        await menu.row(for: moved)?.control.waitForIdle()
-        #expect(fixture.device.writes == [153])
     }
 
     @Test func suspendInvalidatesAReadEvenIfResumedBeforeItFinishes() async throws {
@@ -428,7 +386,7 @@ struct BrightnessTests {
         defer { control.suspend() }
         try fixture.preferences.save(60, for: fixture.display)
         fixture.device.setFailingWrites(true)
-        control.requestRead(.reconnect)
+        control.requestRead(.restore)
         await control.waitForIdle()
 
         control.setEditing(true)
@@ -440,45 +398,20 @@ struct BrightnessTests {
         #expect(try fixture.preferences.savedPercent(for: fixture.display) == 60)
     }
 
-    @Test func menuOpeningRecoversWhenScreensDidWakeIsMissing() async throws {
-        let fixture = Fixture()
-        let menu = BrightnessMenuModel(makeControl: { fixture.control(for: $0) })
-        menu.displaysChanged([fixture.display], read: false)
-        let row = try #require(menu.row(for: fixture.display))
-        try fixture.preferences.save(60, for: fixture.display)
-        menu.willSleep(.screens)
-        menu.willSleep(.system)
-        menu.didWake(.system)
-        menu.displaysChanged([fixture.display])
-        menu.menuOpened()
-        menu.displaysChanged([])
-        menu.displaysChanged([fixture.display])
-        let returned = try #require(menu.row(for: fixture.display))
-        await returned.control.waitForIdle()
-        #expect(returned !== row)
-        #expect(returned.value == .available(percent: 128 * 100.0 / 255))
-        #expect(fixture.device.writes.isEmpty)
-    }
-
-    @Test func suspendedRowRemembersMenuReadUntilWakeSettles() async throws {
+    @Test func openingTheMenuReportsAControlLeftSuspendedByAMissedWake() async throws {
         let fixture = Fixture()
         let menu = BrightnessMenuModel(makeControl: { fixture.control(for: $0) })
         menu.displaysChanged([fixture.display])
         let row = try #require(menu.row(for: fixture.display))
         await row.control.waitForIdle()
-        try fixture.preferences.save(60, for: fixture.display)
-        fixture.device.setReading(current: 25, maximum: 100)
-        menu.willSleep(.system)
-        menu.didWake(.system)
+        #expect(!menu.menuOpened())
+        menu.suspend()
         #expect(row.suspended)
-        menu.menuOpened()
-        await row.control.waitForIdle()
-        #expect(try fixture.preferences.savedPercent(for: fixture.display) == 60)
+        #expect(menu.menuOpened())
         menu.displaysChanged([fixture.display])
         await row.control.waitForIdle()
         #expect(!row.suspended)
-        #expect(try fixture.preferences.savedPercent(for: fixture.display) == 25)
-        #expect(fixture.device.writes.isEmpty)
+        #expect(!menu.menuOpened())
     }
 
     @Test func continuousSliderSendsWholePercentages() async throws {
@@ -512,7 +445,7 @@ struct BrightnessTests {
         #expect(try fixture.preferences.savedPercent(for: returned) == 30)
         #expect(try fixture.preferences.savedPercent(for: second) == 60)
         let returnedControl = try #require(fixture.control(for: returned))
-        returnedControl.requestRead(.reconnect)
+        returnedControl.requestRead(.restore)
         await returnedControl.waitForIdle()
         #expect(fixture.device.writesByDisplay[returned.id] == [77])
         #expect(fixture.device.writesByDisplay[second.id] == [153])
