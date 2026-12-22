@@ -171,8 +171,10 @@ display's saved size at launch, after a reconnect or wake.
 
 The brightness slider sits under the current scale in the menu. Drag it or use the keyboard or VoiceOver to adjust
 brightness. The app saves the percentage after a successful adjustment. When you open the menu after using the
-monitor's own buttons, the app reads that level and updates any existing saved value. It restores saved brightness
-only when the monitor reconnects while the Mac is awake. The monitor keeps its own level at launch and after wake.
+monitor's own buttons, the app reads that level and updates any existing saved value unless a reconnect restore
+is pending. The monitor keeps its own level at launch and on its first return after sleep, even if it was
+unplugged during sleep. A later awake reconnect can restore the saved level, with retries if the monitor is slow
+to respond.
 
 ## Switching the monitor's input (DDC/CI)
 

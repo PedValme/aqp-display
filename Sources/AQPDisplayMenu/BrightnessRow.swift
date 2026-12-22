@@ -23,15 +23,27 @@ struct BrightnessRow: View {
                             if case let .available(current) = model.value { return current }
                             return percent
                         },
-                        set: { model.control.setPercent($0) }
-                    ), in: 0...100, step: 1) {
+                        set: { model.setSliderPercent($0) }
+                    ), in: 0...100) {
                         Text("Brightness")
                     } onEditingChanged: { editing in
                         model.control.setEditing(editing)
                     }
                     .labelsHidden()
+                    .disabled(model.suspended)
+                    .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: [.down, .repeat]) {
+                        model.adjustSlider(increasing: $0.key == .rightArrow || $0.key == .upArrow)
+                        return .handled
+                    }
                     .accessibilityLabel("Brightness for \(name)")
                     .accessibilityValue(percentage)
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment: model.adjustSlider(increasing: true)
+                        case .decrement: model.adjustSlider(increasing: false)
+                        @unknown default: break
+                        }
+                    }
                     Text(percentage)
                         .monospacedDigit()
                         .accessibilityHidden(true)

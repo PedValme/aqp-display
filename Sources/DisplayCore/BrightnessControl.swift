@@ -30,7 +30,7 @@ public final class BrightnessControl {
     private struct Revision: Equatable, Sendable {
         var connection = 0
         var input = 0
-        var editing = false
+        var edit = 0
     }
 
     // The transport and its synchronous calls stay on a worker queue. Serial access also covers
@@ -39,6 +39,7 @@ public final class BrightnessControl {
 
     public private(set) var value: Value = .loading
     public private(set) var error: String?
+    public private(set) var suspended = false
     public var onChange: (() -> Void)?
 
     private let display: DisplayInfo
@@ -50,9 +51,12 @@ public final class BrightnessControl {
     private var reading: BrightnessReading?
     private var editing = false
     private var changedDuringEdit = false
-    private var suspended = false
+    private var readMenuOnResume = false
     private var pendingRead: ReadReason?
     private var pendingWrite: Write?
+    // Zero means a restore still needs to run on the next read, but the automatic retries are spent.
+    private var restoreRetriesRemaining: Int?
+    private var restoreRetry: Task<Void, Never>?
     private var task: Task<Void, Never>?
 
     public init?(
@@ -78,22 +82,31 @@ public final class BrightnessControl {
 
     public func suspend() {
         suspended = true
-        revision.withLock {
-            $0.connection += 1
-            $0.editing = false
-        }
+        revision.withLock { $0.connection += 1 }
         pendingRead = nil
         pendingWrite = nil
+        cancelRestore()
         editing = false
         changedDuringEdit = false
+        onChange?()
     }
 
     public func resume() {
+        guard suspended else { return }
         suspended = false
+        if readMenuOnResume {
+            readMenuOnResume = false
+            requestRead(.menuOpened)
+        }
+        onChange?()
     }
 
     public func requestRead(_ reason: ReadReason) {
-        guard !suspended else { return }
+        if suspended {
+            if reason == .menuOpened { readMenuOnResume = true }
+            return
+        }
+        if reason == .reconnect, !editing { restoreRetriesRemaining = 3 }
         if let pendingRead, pendingRead.rawValue >= reason.rawValue { return }
         pendingRead = reason
         start()
@@ -102,10 +115,10 @@ public final class BrightnessControl {
     public func setEditing(_ active: Bool) {
         guard !suspended, editing != active else { return }
         editing = active
-        revision.withLock { $0.editing = active }
+        revision.withLock { $0.edit += 1 }
         if active {
             changedDuringEdit = false
-            if pendingWrite?.restoring == true { pendingWrite = nil }
+            cancelRestore()
         } else if changedDuringEdit, case let .available(percent) = value {
             setPercent(percent)
         }
@@ -115,6 +128,7 @@ public final class BrightnessControl {
     public func setPercent(_ percent: Double) {
         guard !suspended, let reading, percent.isFinite else { return }
         let percent = min(100, max(0, percent))
+        cancelRestore()
         revision.withLock { $0.input += 1 }
         value = .available(percent: percent)
         changedDuringEdit = editing
@@ -132,8 +146,10 @@ public final class BrightnessControl {
     }
 
     // Used by tests with an injected clock and device.
-    func waitForIdle() async {
-        await task?.value
+    func waitForIdle(includingRestoreRetries: Bool = false) async {
+        while let work = task ?? (includingRestoreRetries ? restoreRetry : nil) {
+            await work.value
+        }
     }
 
     private func drain() async {
@@ -154,22 +170,34 @@ public final class BrightnessControl {
 
     private func performRead(_ reason: ReadReason) async {
         let stamp = revision.withLock { $0 }
+        let restoring = restoreRetriesRemaining != nil
+        cancelRetry()
         let (result, saved) = await Self.offMain { [read, display, preferences] in
             let result = read(display)
-            let saved = reason == .reconnect ? try? preferences.savedPercent(for: display) : nil
-            return (result, saved)
+            let saved = restoring ? try? preferences.savedPercent(for: display) : nil
+            return (result, saved.flatMap { (0...100).contains($0) ? $0 : nil })
         }
         guard !editing, revision.withLock({ $0 == stamp }) else { return }
+        if restoring, saved == nil {
+            cancelRestore()
+        }
         switch result {
         case let .failure(failure):
             reading = nil
             value = .unavailable(failure)
+            scheduleRestoreRetry()
         case let .success(reading):
             self.reading = reading
             value = .available(percent: reading.percent)
-            if let saved, (0...100).contains(saved), reading.current != reading.rawValue(for: saved) {
-                pendingWrite = Write(percent: saved, raw: reading.rawValue(for: saved), save: false, restoring: true)
-            } else if reason == .menuOpened {
+            if restoreRetriesRemaining != nil, let saved {
+                let raw = reading.rawValue(for: saved)
+                if reading.current == raw {
+                    cancelRestore()
+                    error = nil
+                } else {
+                    pendingWrite = Write(percent: saved, raw: raw, save: false, restoring: true)
+                }
+            } else if !restoring, restoreRetriesRemaining == nil, reason == .menuOpened {
                 onChange?()
                 await Self.offMain { [display, preferences, revision] in
                     guard revision.withLock({ $0 == stamp }) else { return }
@@ -181,11 +209,35 @@ public final class BrightnessControl {
         onChange?()
     }
 
+    private func cancelRestore() {
+        restoreRetriesRemaining = nil
+        if pendingWrite?.restoring == true { pendingWrite = nil }
+        cancelRetry()
+    }
+
+    private func cancelRetry() {
+        restoreRetry?.cancel()
+        restoreRetry = nil
+    }
+
+    private func scheduleRestoreRetry() {
+        guard let remaining = restoreRetriesRemaining, remaining > 0, restoreRetry == nil else { return }
+        // The retry delay lives outside the drain so reads and slider writes can run during it.
+        restoreRetry = Task { [weak self, wait] in
+            await wait(.seconds(2))
+            guard !Task.isCancelled, let self else { return }
+            restoreRetry = nil
+            restoreRetriesRemaining = remaining - 1
+            requestRead(.displayChange)
+        }
+    }
+
     private func performWrite(_ next: Write) async {
         let stamp = revision.withLock { $0 }
         let result: WriteResult = await Self.offMain { [display, write, preferences, revision] in
             guard revision.withLock({
-                $0.connection == stamp.connection && $0.input == stamp.input && !(next.restoring && $0.editing)
+                $0.connection == stamp.connection && $0.input == stamp.input
+                    && (!next.restoring || $0.edit == stamp.edit)
             }) else { return .skipped }
             do {
                 try write(next.raw, display)
@@ -201,13 +253,18 @@ public final class BrightnessControl {
             }
             return .success
         }
-        guard revision.withLock({ $0.connection == stamp.connection }) else { return }
+        guard revision.withLock({
+            $0.connection == stamp.connection && (!next.restoring || $0 == stamp)
+        }) else { return }
         switch result {
         case .skipped: return
-        case .failure(let message): error = message
+        case .failure(let message):
+            error = message
+            if next.restoring { scheduleRestoreRetry() }
         case .success:
             error = nil
-            if next.restoring, !editing, revision.withLock({ $0.input == stamp.input }) {
+            if next.restoring {
+                cancelRestore()
                 value = .available(percent: next.percent)
             }
         }

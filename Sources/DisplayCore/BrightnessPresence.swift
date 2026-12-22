@@ -6,6 +6,7 @@ public enum BrightnessSleepSource: Hashable, Sendable {
 public struct BrightnessPresence<Key: Hashable> {
     private var present: Set<Key>?
     private var removed: Set<Key> = []
+    private var awaited: Set<Key> = []
     private var sleeping: Set<BrightnessSleepSource> = []
     private var settlingAfterWake = false
 
@@ -29,14 +30,28 @@ public struct BrightnessPresence<Key: Hashable> {
         removed.removeAll()
     }
 
+    /// Opening the menu proves the screens are awake even when a notification was missed.
+    public mutating func menuOpened() -> Bool {
+        guard isSleeping else { return false }
+        sleeping.removeAll()
+        settlingAfterWake = true
+        removed.removeAll()
+        return true
+    }
+
     public mutating func settle(_ displays: Set<Key>) -> Set<Key> {
         guard !isSleeping else { return [] }
         defer {
             present = displays
             settlingAfterWake = false
             removed.removeAll()
+            awaited.subtract(displays)
         }
-        guard let present, !settlingAfterWake else { return [] }
-        return displays.subtracting(present.subtracting(removed))
+        guard let present else { return [] }
+        if settlingAfterWake {
+            awaited.formUnion(present.subtracting(displays))
+            return []
+        }
+        return displays.subtracting(present.subtracting(removed)).subtracting(awaited)
     }
 }

@@ -22,14 +22,22 @@ final class BrightnessMenuModel {
 
     private var presence = BrightnessPresence<Connection>()
     private var rows: [CGDirectDisplayID: BrightnessRowModel] = [:]
+    private let makeControl: (DisplayInfo) -> BrightnessControl?
+
+    init(makeControl: @escaping (DisplayInfo) -> BrightnessControl? = { BrightnessControl(display: $0) }) {
+        self.makeControl = makeControl
+    }
 
     func row(for display: DisplayInfo) -> BrightnessRowModel? {
         guard let row = rows[display.id], row.control.matches(display) else { return nil }
         return row
     }
 
-    func menuOpened() {
+    @discardableResult
+    func menuOpened() -> Bool {
+        let needsSettle = presence.menuOpened()
         for row in rows.values { row.control.requestRead(.menuOpened) }
+        return needsSettle
     }
 
     func displayRemoved(_ id: CGDirectDisplayID) {
@@ -59,7 +67,7 @@ final class BrightnessMenuModel {
         for display in external {
             if row(for: display) == nil {
                 rows[display.id]?.control.suspend()
-                rows[display.id] = BrightnessRowModel(display: display)
+                rows[display.id] = makeControl(display).map { BrightnessRowModel(display: display, control: $0) }
             }
             guard let row = rows[display.id] else { continue }
             row.control.resume()
@@ -80,15 +88,25 @@ final class BrightnessRowModel: ObservableObject {
     fileprivate let connection: BrightnessMenuModel.Connection
     @Published private(set) var value: BrightnessControl.Value = .loading
     @Published private(set) var error: String?
+    @Published private(set) var suspended = false
 
-    init?(display: DisplayInfo) {
-        guard let control = BrightnessControl(display: display) else { return nil }
+    init(display: DisplayInfo, control: BrightnessControl) {
         self.control = control
         connection = BrightnessMenuModel.Connection(display)
         control.onChange = { [weak self] in
             guard let self else { return }
             self.value = self.control.value
             self.error = self.control.error
+            self.suspended = self.control.suspended
         }
+    }
+
+    func setSliderPercent(_ percent: Double) {
+        control.setPercent(percent.rounded())
+    }
+
+    func adjustSlider(increasing: Bool) {
+        guard case let .available(percent) = value else { return }
+        setSliderPercent(percent + (increasing ? 5 : -5))
     }
 }

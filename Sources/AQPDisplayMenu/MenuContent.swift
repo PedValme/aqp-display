@@ -80,7 +80,7 @@ struct MenuContent: View {
             model.refreshFavorites()
             model.refreshLoginItemStatus()
             model.refreshScaleListOptions()
-            model.brightness.menuOpened()
+            if model.brightness.menuOpened() { model.scheduleReapply() }
         }
     }
 

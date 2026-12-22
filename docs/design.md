@@ -40,8 +40,14 @@ A macOS menu-bar app and CLI for HiDPI scaling and the monitor input switch on A
   uses the monitor's reported maximum. DDC reads and writes run serially off the main actor, with one pending slider
   value per monitor and a 100 ms interval after each write. The app rechecks the EDID and port before writing.
   A successful release or discrete adjustment saves the percentage by display preference key. Menu-open reads
-  update existing entries after a change on the monitor. Only an awake reconnect restores a saved percentage.
-  Presence is tracked on settled display snapshots, with sleep and wake transitions excluded.
+  update existing entries after a change on the monitor unless a restore is pending. Only an awake reconnect
+  starts a restore of the saved percentage. A failed restore gets up to three retries, two seconds apart. The delay
+  leaves reads and slider changes free to run. A later read still attempts a pending restore after the retry budget
+  runs out. Sleep, removal and new slider input cancel it.
+  Presence is tracked on settled display snapshots. Monitors missing at wake settle that were present before sleep
+  are awaited through any further sleeps. Their first return counts as wake, including if they were unplugged
+  during sleep. Another unplug and replug while awake counts as a reconnect. The slider stays disabled until the
+  wake settles, and opening the menu substitutes for a missing wake notification and queues the menu read.
 - **Power.** Out of scope: the app never cuts a display's signal or disconnects it on its own (see Technical
   findings); a power-mode write happens only when the user runs `ddc set … 0xd6 … --allow-power`.
 - **Install.** Built locally, signed ad hoc: the CLI with `scripts/install-cli.sh`, the menu app with

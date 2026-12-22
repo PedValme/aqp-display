@@ -1,3 +1,4 @@
+@testable import AQPDisplayMenu
 @testable import DisplayCore
 import Foundation
 import os
@@ -191,6 +192,180 @@ struct BrightnessTests {
         #expect(fixture.device.writes == [153, 153])
     }
 
+    @Test(arguments: [false, true])
+    func lateWakeReturnIsIgnoredEvenAcrossAnotherSleep(sleepsAgain: Bool) {
+        var presence = BrightnessPresence<Int>()
+        #expect(presence.settle([1]).isEmpty)
+        presence.willSleep(.system)
+        presence.didWake(.system)
+        #expect(presence.settle([]).isEmpty)
+        if sleepsAgain {
+            presence.willSleep(.system)
+            presence.didWake(.system)
+            #expect(presence.settle([]).isEmpty)
+        }
+        #expect(presence.settle([1]) == [])
+        presence.didRemove(1)
+        #expect(presence.settle([1]) == [1])
+    }
+
+    @Test(arguments: [false, true])
+    func menuReadRestoresAfterReconnectFailure(readFails: Bool) async throws {
+        let fixture = Fixture()
+        let control = try #require(fixture.control(wait: Fixture.pauseRestoreRetries))
+        defer { control.suspend() }
+        try fixture.preferences.save(60, for: fixture.display)
+        fixture.device.setFailingReads(readFails)
+        fixture.device.setFailingWrites(!readFails)
+        control.requestRead(.reconnect)
+        await control.waitForIdle()
+        #expect(fixture.device.writes.isEmpty)
+
+        fixture.device.setFailingReads(false)
+        fixture.device.setFailingWrites(false)
+        control.requestRead(.menuOpened)
+        await control.waitForIdle()
+        #expect(fixture.device.writes == [153])
+        #expect(try fixture.preferences.savedPercent(for: fixture.display) == 60)
+        #expect(control.error == nil)
+    }
+
+    @Test func reconnectRetriesThreeTimesThenKeepsRestorePendingForOtherReads() async throws {
+        let fixture = Fixture()
+        let intervals = OSAllocatedUnfairLock(initialState: [Duration]())
+        let wait: @Sendable (Duration) async -> Void = { duration in
+            intervals.withLock { $0.append(duration) }
+        }
+        let control = try #require(fixture.control(wait: wait))
+        try fixture.preferences.save(60, for: fixture.display)
+        fixture.device.setFailingReads(true)
+        control.requestRead(.reconnect)
+        await control.waitForIdle(includingRestoreRetries: true)
+        #expect(intervals.withLock { $0 } == [.seconds(2), .seconds(2), .seconds(2)])
+        #expect(fixture.device.readCount == 4)
+        #expect(fixture.device.writes.isEmpty)
+
+        fixture.device.setFailingReads(false)
+        control.requestRead(.displayChange)
+        await control.waitForIdle()
+        #expect(fixture.device.writes == [153])
+    }
+
+    @Test func suspendInvalidatesAReadEvenIfResumedBeforeItFinishes() async throws {
+        let fixture = Fixture()
+        let control = try #require(fixture.control())
+        try fixture.preferences.save(60, for: fixture.display)
+        let started = AsyncStream<Void>.makeStream()
+        let gate = DispatchSemaphore(value: 0)
+        fixture.device.beforeNextRead {
+            started.continuation.yield(())
+            gate.wait()
+        }
+        control.requestRead(.menuOpened)
+        var reads = started.stream.makeAsyncIterator()
+        _ = await reads.next()
+        control.suspend()
+        control.resume()
+        gate.signal()
+        await control.waitForIdle()
+        #expect(control.value == .loading)
+        #expect(try fixture.preferences.savedPercent(for: fixture.display) == 60)
+    }
+
+    @Test func suspendDropsQueuedWritesAndRejectsUserInputUntilResume() async throws {
+        let fixture = Fixture()
+        let time = ManualBrightnessDelay()
+        let control = try #require(fixture.control(wait: time.wait))
+        control.requestRead(.displayChange)
+        await control.waitForIdle()
+        var intervals = time.intervals.makeAsyncIterator()
+
+        control.setPercent(20)
+        #expect(await intervals.next() == .milliseconds(100))
+        control.setPercent(30)
+        control.suspend()
+        control.setEditing(true)
+        control.setPercent(40)
+        #expect(control.value == .available(percent: 30))
+        control.resume()
+        // Finish the write interval even when the assertions above fail under a mutation.
+        await time.advanceRemainingIntervals()
+        await control.waitForIdle()
+        #expect(fixture.device.writes == [51])
+        #expect(try fixture.preferences.savedPercent(for: fixture.display) == 20)
+    }
+
+    @Test func dragCancelsRestoreEvenWithoutAnAdjustment() async throws {
+        let fixture = Fixture()
+        let control = try #require(fixture.control(wait: Fixture.pauseRestoreRetries))
+        defer { control.suspend() }
+        try fixture.preferences.save(60, for: fixture.display)
+        fixture.device.setFailingWrites(true)
+        control.requestRead(.reconnect)
+        await control.waitForIdle()
+
+        control.setEditing(true)
+        control.setEditing(false)
+        fixture.device.setFailingWrites(false)
+        control.requestRead(.displayChange)
+        await control.waitForIdle()
+        #expect(fixture.device.writes.isEmpty)
+        #expect(try fixture.preferences.savedPercent(for: fixture.display) == 60)
+    }
+
+    @Test func menuOpeningRecoversWhenScreensDidWakeIsMissing() async throws {
+        let fixture = Fixture()
+        let menu = BrightnessMenuModel(makeControl: { fixture.control(for: $0) })
+        menu.displaysChanged([fixture.display], read: false)
+        let row = try #require(menu.row(for: fixture.display))
+        try fixture.preferences.save(60, for: fixture.display)
+        menu.willSleep(.screens)
+        menu.willSleep(.system)
+        menu.didWake(.system)
+        menu.displaysChanged([fixture.display])
+        menu.menuOpened()
+        menu.displaysChanged([])
+        menu.displaysChanged([fixture.display])
+        let returned = try #require(menu.row(for: fixture.display))
+        await returned.control.waitForIdle()
+        #expect(returned !== row)
+        #expect(returned.value == .available(percent: 128 * 100.0 / 255))
+        #expect(fixture.device.writes.isEmpty)
+    }
+
+    @Test func suspendedRowRemembersMenuReadUntilWakeSettles() async throws {
+        let fixture = Fixture()
+        let menu = BrightnessMenuModel(makeControl: { fixture.control(for: $0) })
+        menu.displaysChanged([fixture.display])
+        let row = try #require(menu.row(for: fixture.display))
+        await row.control.waitForIdle()
+        try fixture.preferences.save(60, for: fixture.display)
+        fixture.device.setReading(current: 25, maximum: 100)
+        menu.willSleep(.system)
+        menu.didWake(.system)
+        #expect(row.suspended)
+        menu.menuOpened()
+        await row.control.waitForIdle()
+        #expect(try fixture.preferences.savedPercent(for: fixture.display) == 60)
+        menu.displaysChanged([fixture.display])
+        await row.control.waitForIdle()
+        #expect(!row.suspended)
+        #expect(try fixture.preferences.savedPercent(for: fixture.display) == 25)
+        #expect(fixture.device.writes.isEmpty)
+    }
+
+    @Test func continuousSliderSendsWholePercentages() async throws {
+        let fixture = Fixture()
+        let menu = BrightnessMenuModel(makeControl: { fixture.control(for: $0) })
+        menu.displaysChanged([fixture.display])
+        let row = try #require(menu.row(for: fixture.display))
+        await row.control.waitForIdle()
+        row.setSliderPercent(33.6)
+        await row.control.waitForIdle()
+        #expect(row.value == .available(percent: 34))
+        #expect(try fixture.preferences.savedPercent(for: fixture.display) == 34)
+    }
+
     @Test func identicalMonitorsUseSeparatePortEntries() async throws {
         let first = ddcTestDisplay(id: 1, location: "dispext0", hasDuplicateIdentity: true)
         let second = ddcTestDisplay(id: 2, location: "dispext1", hasDuplicateIdentity: true)
@@ -241,11 +416,18 @@ private final class Fixture {
         BrightnessControl(display: other ?? display, preferences: preferences,
                           read: device.read, write: device.write, wait: wait)
     }
+
+    // A foreground action can complete while the retry timer is waiting for cancellation.
+    nonisolated static func pauseRestoreRetries(_ duration: Duration) async {
+        if duration == .seconds(2) { try? await Task.sleep(for: .seconds(3600)) }
+    }
 }
 
 private final class FakeBrightnessDevice: Sendable {
     private struct State: Sendable {
         var reading = BrightnessReading(current: 128, maximum: 255)!
+        var failRead = false
+        var readCount = 0
         var failWrite = false
         var writes: [UInt16] = []
         var writesByDisplay: [UInt32: [UInt16]] = [:]
@@ -253,16 +435,19 @@ private final class FakeBrightnessDevice: Sendable {
     }
 
     private let state = OSAllocatedUnfairLock(initialState: State())
+    var readCount: Int { state.withLock { $0.readCount } }
     var writes: [UInt16] { state.withLock { $0.writes } }
     var writesByDisplay: [UInt32: [UInt16]] { state.withLock { $0.writesByDisplay } }
 
     func read(_ display: DisplayInfo) -> Result<BrightnessReading, BrightnessReadFailure> {
-        let (reading, beforeRead) = state.withLock { state in
-            defer { state.beforeRead = nil }
-            return (state.reading, state.beforeRead)
-        }
+        let (result, beforeRead): (Result<BrightnessReading, BrightnessReadFailure>, (@Sendable () -> Void)?) =
+            state.withLock { state in
+                state.readCount += 1
+                defer { state.beforeRead = nil }
+                return (state.failRead ? .failure(.noControl) : .success(state.reading), state.beforeRead)
+            }
         beforeRead?()
-        return .success(reading)
+        return result
     }
 
     func write(_ raw: UInt16, _ display: DisplayInfo) throws {
@@ -281,6 +466,10 @@ private final class FakeBrightnessDevice: Sendable {
         state.withLock { $0.failWrite = fail }
     }
 
+    func setFailingReads(_ fail: Bool) {
+        state.withLock { $0.failRead = fail }
+    }
+
     func beforeNextRead(_ action: @escaping @Sendable () -> Void) {
         state.withLock { $0.beforeRead = action }
     }
@@ -290,8 +479,10 @@ private actor ManualBrightnessDelay {
     private let observation = AsyncStream<Duration>.makeStream()
     nonisolated var intervals: AsyncStream<Duration> { observation.stream }
     private var waiting: CheckedContinuation<Void, Never>?
+    private var automaticallyAdvance = false
 
     func wait(_ duration: Duration) async {
+        guard !automaticallyAdvance else { return }
         await withCheckedContinuation { continuation in
             waiting = continuation
             observation.continuation.yield(duration)
@@ -301,5 +492,10 @@ private actor ManualBrightnessDelay {
     func advance() {
         waiting?.resume()
         waiting = nil
+    }
+
+    func advanceRemainingIntervals() {
+        automaticallyAdvance = true
+        advance()
     }
 }
