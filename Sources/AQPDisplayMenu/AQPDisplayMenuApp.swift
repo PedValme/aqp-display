@@ -16,9 +16,12 @@ struct AQPDisplayMenuApp: App {
     }
 }
 
-private let displayReconfigured: CGDisplayReconfigurationCallBack = { _, _, _ in
+private let displayReconfigured: CGDisplayReconfigurationCallBack = { id, flags, _ in
+    guard !flags.contains(.beginConfigurationFlag) else { return }
     Task { @MainActor in
-        MenuModel.shared.scheduleReapply()
+        let model = MenuModel.shared
+        if flags.contains(.removeFlag) { model.brightness.displayRemoved(id) }
+        model.scheduleReapply()
     }
 }
 
@@ -26,6 +29,7 @@ private let displayReconfigured: CGDisplayReconfigurationCallBack = { _, _, _ in
 final class MenuAppDelegate: NSObject, NSApplicationDelegate {
     let model = MenuModel.shared
     private var registered = false
+    private var workspaceObservers: [any NSObjectProtocol] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApplication.shared.setActivationPolicy(.accessory)
@@ -34,9 +38,15 @@ final class MenuAppDelegate: NSObject, NSApplicationDelegate {
         if !registered {
             model.monitoringError = "Could not monitor display changes (Core Graphics error \(result.rawValue))."
         }
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self, selector: #selector(didWake(_:)), name: NSWorkspace.didWakeNotification, object: nil
-        )
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
+            observe(name) { $0.brightness.willSleep() }
+        }
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            observe(name) {
+                $0.brightness.didWake()
+                $0.scheduleReapply()
+            }
+        }
         model.refresh()
         model.scheduleReapply()
     }
@@ -45,14 +55,19 @@ final class MenuAppDelegate: NSObject, NSApplicationDelegate {
         if registered {
             _ = CGDisplayRemoveReconfigurationCallback(displayReconfigured, nil)
         }
-        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        for observer in workspaceObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         model.stopMonitoring()
     }
 
-    @objc private nonisolated func didWake(_ notification: Notification) {
-        Task { @MainActor in
-            MenuModel.shared.scheduleReapply()
+    private func observe(_ name: Notification.Name, _ action: @escaping @MainActor @Sendable (MenuModel) -> Void) {
+        let observer = NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) {
+            [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let model = self?.model else { return }
+                action(model)
+            }
         }
+        workspaceObservers.append(observer)
     }
 }
 
@@ -92,6 +107,7 @@ final class MenuModel: ObservableObject {
     @Published private(set) var loginItemError: String?
     @Published private(set) var scaleListOptions: [CGDirectDisplayID: ScaleListOptions] = [:]
     @Published private(set) var scaleListState: ScaleListState?
+    let brightness = BrightnessMenuModel()
 
     private let provider: any DisplayProvider
     private let scaleListServices: ScaleListServices
@@ -161,13 +177,16 @@ final class MenuModel: ObservableObject {
 
     func stopMonitoring() {
         pendingReapply?.cancel()
+        brightness.suspend()
     }
 
     private func refreshAndReapply() {
         do {
-            displays = try provider.displays()
-            let report = reapply(displays: displays, preferences: preferences, switcher: switcher, dryRun: false)
-            displays = try provider.displays()
+            let online = try provider.displays()
+            let report = reapply(displays: online, preferences: preferences, switcher: switcher, dryRun: false)
+            let refreshed = try provider.displays()
+            brightness.displaysChanged(refreshed)
+            displays = refreshed
             refreshFavorites()
             refreshScaleListOptions()
             errorMessage = report.hadErrors ? report.lines.joined(separator: "\n") : nil

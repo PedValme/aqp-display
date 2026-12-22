@@ -1,6 +1,6 @@
 import CoreGraphics
 
-public struct DisplayInfo: Codable {
+public struct DisplayInfo: Codable, Sendable {
     public let id: CGDirectDisplayID
     public let name: String
     public let vendor: UInt32
@@ -71,7 +71,7 @@ public struct DisplayInfo: Codable {
     }
 }
 
-public struct DisplayModeInfo: Codable {
+public struct DisplayModeInfo: Codable, Sendable {
     public let ioDisplayModeID: Int32
     public let pointsWidth: Int
     public let pointsHeight: Int

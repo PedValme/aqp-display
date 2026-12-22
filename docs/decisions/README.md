@@ -11,3 +11,4 @@ another says so, and the old file is updated or removed.
 - [0006](0006.md) Favorite scales by right-click
 - [0007](0007.md) Native or scaled label on every scale
 - [0008](0008.md) Identical monitors told apart by port
+- [0009](0009.md) External brightness through DDC, always brought back

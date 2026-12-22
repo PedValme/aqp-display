@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- Adjust the brightness of external monitors from the menu, on monitors that report it over DDC/CI. The app remembers
+  the last level set with the slider and brings it back when the monitor reconnects, on wake and when the app opens. A
+  change made with the monitor's own buttons is kept only if you open the menu afterwards (see the README).
+
 ## 0.1.4
 
 - From this version on, releases are immutable: GitHub does not let their files or tag change once published. The app

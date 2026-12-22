@@ -7,11 +7,12 @@ macOS offers few sharp ("HiDPI") sizes on monitors that are not 4K or 5K, such a
 panels. aqp-display writes a finer scale list for your monitor, lets you pick any of those sizes from the menu bar or
 the command line, remembers the choice per display, and switches the monitor's input over DDC/CI, so a script or a
 Stream Deck button can move a shared monitor between your Mac and another computer.
+The menu also adjusts brightness on external monitors that report it over DDC/CI.
 
 <p align="center">
   <picture>
     <source srcset="site/screenshot-dark.png" media="(prefers-color-scheme: dark)">
-    <img src="site/screenshot.png" width="340" alt="AQP Display's menu: the current scale of an external monitor, a favorite, a slider and the list of scales">
+    <img src="site/screenshot.png" width="340" alt="AQP Display's menu: the current scale of an external monitor, its brightness, a favorite, a slider and the list of scales">
   </picture>
 </p>
 
@@ -26,6 +27,8 @@ Stream Deck button can move a shared monitor between your Mac and another comput
 - DDC uses Apple's private `IOAVService` functions. A macOS update can break them; fixes are best effort.
 - Not on the App Store. Release builds are signed ad hoc and are not notarized.
 - Some monitors or TVs ignore DDC writes (some TVs reject them over HDMI), and some answer reads incorrectly.
+  The brightness slider requires a valid brightness reply. A grey line tells you when the DDC connection fails
+  or when the monitor does not report brightness.
 
 ## Install
 
@@ -164,6 +167,26 @@ aqp-display reapply                     # re-apply every display's saved size
 A display is selected by its numeric ID, `main`, or a case-insensitive part of its name. The menu app re-applies each
 display's saved size at launch, after a reconnect or wake.
 
+## Adjusting an external monitor's brightness
+
+Each external monitor that reports its brightness over DDC/CI has a slider under its current scale in the menu. It can
+work even when the monitor's own menu locks brightness in some picture modes.
+
+**The app always brings back the last brightness you set with the slider**: when the monitor reconnects, when the Mac or
+its screens wake, and when the app opens. It then checks the level for about 20 seconds, because some monitors load
+their picture mode's brightness a few seconds after coming back; you may see the brightness change and return.
+
+What this means for the monitor's own buttons:
+- If you change the brightness with them and then open the menu, the app keeps the new level.
+- **If you do not open the menu, the next wake, reconnect or launch puts back the previous level.**
+- A change made with them during those 20 seconds is undone. A move of the slider is kept.
+
+If a monitor did not accept the saved level, the app keeps it for the next time instead of taking the monitor's.
+
+If you never move a monitor's slider, the app never changes its brightness. The one exception is two identical monitors
+that report the same serial number: they share the saved level while only one of them is connected. To forget all
+levels, quit the app, delete `~/Library/Application Support/aqp-display/brightness.json` and open it again.
+
 ## Switching the monitor's input (DDC/CI)
 
 ```sh
@@ -185,7 +208,8 @@ For a Stream Deck, a shortcut or another GUI app, call the CLI by its full path,
 apps start with a minimal `PATH`.
 
 ## Files it writes
-- `~/Library/Application Support/aqp-display/`: saved sizes, favorites and override backups.
+- `~/Library/Application Support/aqp-display/`: saved sizes, favorites, brightness settings (`brightness.json`)
+  and override backups.
 - `/Library/Displays/Contents/Resources/Overrides/DisplayVendorID-<vid>/DisplayProductID-<pid>`: only on
   `override install` or `override undo`, with your administrator password.
 

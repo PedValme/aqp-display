@@ -40,6 +40,17 @@ func singleServiceMatchesNonDuplicateDisplayRegardlessOfLocation(location: Strin
     #expect((found as? FakeDDCTransport) === (matching.transport as? FakeDDCTransport))
 }
 
+@Test func aBrightnessWriteWithAKnownPortRejectsAServiceOnAnotherPort() throws {
+    let display = ddcTestDisplay(serial: 42, location: "display-port")
+    let other = try service(serial: 42, location: "other-port")
+    let matching = try service(serial: 42, location: "display-port")
+    #expect(throws: DDCServiceMatchError.noMatch(display.name)) {
+        try DDCService.matching(display, in: [other], requireLocation: true)
+    }
+    let found = try DDCService.matching(display, in: [matching, other], requireLocation: true)
+    #expect((found as? FakeDDCTransport) === (matching.transport as? FakeDDCTransport))
+}
+
 @Test(arguments: [0, 42] as [UInt32])
 func singleZeroSerialDisplayMatchesWithoutAPort(serviceSerial: UInt32) throws {
     let display = ddcTestDisplay(serial: 0)

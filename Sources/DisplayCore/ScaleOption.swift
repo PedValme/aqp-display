@@ -1,4 +1,4 @@
-public struct PointsSize: Codable, Hashable, CustomStringConvertible {
+public struct PointsSize: Codable, Hashable, Sendable, CustomStringConvertible {
     public let width: Int
     public let height: Int
 
