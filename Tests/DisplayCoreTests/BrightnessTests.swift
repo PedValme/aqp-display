@@ -314,6 +314,9 @@ struct BrightnessTests {
         control.requestRead(.displayChange)
         await control.waitForIdle()
         #expect(fixture.device.writes.isEmpty)
+        control.requestRead(.menuOpened)
+        await control.waitForIdle()
+        #expect(try fixture.preferences.savedPercent(for: fixture.display) != 60)
     }
 
     @Test func aMonitorThatReturnsOnAnotherPortAfterWakeIsNotAReconnect() async throws {
