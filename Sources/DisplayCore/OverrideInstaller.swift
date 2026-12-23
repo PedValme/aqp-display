@@ -60,8 +60,8 @@ public struct SystemOverrideInstaller: OverrideInstaller {
             do {
                 try installFile(data, to: target, afterCheck: checkTarget(target, matches: existing))
             } catch {
-                // A cancelled prompt must not change the undo target.
-                if (try? (overrideFileData(at: target) == existing)) == true {
+                // Keep the backup only if the write took effect or the target cannot be read.
+                if (try? (overrideFileData(at: target) != data)) == true {
                     try? FileManager.default.removeItem(at: backup)
                 }
                 throw error
