@@ -12,3 +12,4 @@ another says so, and the old file is updated or removed.
 - [0007](0007.md) Native or scaled label on every scale
 - [0008](0008.md) Identical monitors told apart by port
 - [0009](0009.md) External brightness through DDC, always brought back
+- [0010](0010.md) 1x sizes behind a switch, off by default
