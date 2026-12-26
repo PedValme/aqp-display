@@ -210,6 +210,124 @@ import Testing
     }
 }
 
+@Test(arguments: [false, true])
+func reapplyStaysLimitedUntilSixtySecondsAfterTheLastNeededSwitch(fails: Bool) throws {
+    try withPreferences { preferences in
+        let current = testMode(11, 2560, 720)
+        let target = testMode(12, 3584, 1008)
+        let display = testDisplay(current: current, modes: [current, target])
+        let switcher = FakeModeSwitcher(fails: fails)
+        var now = ContinuousClock().now
+        let limiter = ScaleReapplyLimiter(now: { now })
+        try preferences.save(target.pointsSize, for: display)
+
+        func run() -> ReapplyReport {
+            reapply(displays: [display], preferences: preferences, switcher: switcher, dryRun: false, limiter: limiter)
+        }
+
+        for _ in 0..<3 {
+            #expect(run().hadErrors == fails)
+            now += .seconds(2)
+        }
+        #expect(switcher.calls == Array(repeating: .init(display: 1, modeID: 12), count: 3))
+
+        // The fourth attempt and every event in the next 62 seconds must be held back.
+        for event in 0...31 {
+            if event > 0 { now += .seconds(2) }
+            let report = run()
+            #expect(report.hadErrors)
+            #expect(report.lines == [
+                "1 Odyssey: keeps leaving its saved scale 3584x1008, so it was not applied again. Choose a scale to retry.",
+            ])
+            #expect(switcher.calls.count == 3)
+        }
+
+        now += .seconds(60)
+        #expect(run().hadErrors == fails)
+        #expect(switcher.calls.count == 4)
+    }
+}
+
+@Test func reapplyLimitSurvivesReconnectAndClearsForTheDisplayChosenInTheMenu() throws {
+    try withPreferences { preferences in
+        let current = testMode(11, 2560, 720)
+        let target = testMode(12, 3584, 1008)
+        let modes = [current, target]
+        let first = testDisplay(id: 1, serial: 1, current: current, modes: modes)
+        let other = testDisplay(id: 2, serial: 2, current: current, modes: modes)
+        let atSavedScale = testDisplay(id: 1, serial: 1, current: target, modes: modes)
+        let reconnected = testDisplay(id: 3, serial: 1, current: current, modes: modes)
+        let switcher = FakeModeSwitcher()
+        let now = ContinuousClock().now
+        let limiter = ScaleReapplyLimiter(now: { now })
+        try preferences.save(target.pointsSize, for: first)
+        try preferences.save(target.pointsSize, for: other)
+
+        func run(_ displays: [DisplayInfo]) -> ReapplyReport {
+            reapply(displays: displays, preferences: preferences, switcher: switcher, dryRun: false, limiter: limiter)
+        }
+
+        for _ in 0..<3 {
+            #expect(!run([first]).hadErrors)
+        }
+        #expect(!run([atSavedScale]).hadErrors)
+        #expect(!run([]).hadErrors)
+        #expect(run([reconnected, other]).hadErrors)
+        #expect(switcher.calls.map(\.display) == [1, 1, 1, 2])
+
+        for _ in 0..<2 {
+            #expect(!run([other]).hadErrors)
+        }
+        limiter.reset(for: reconnected)
+        try applyScale(target, to: reconnected, preferences: preferences, switcher: switcher)
+
+        // The selected scale reverted again. Only the display the user chose can retry.
+        #expect(!run([reconnected]).hadErrors)
+        #expect(run([other]).hadErrors)
+        #expect(switcher.calls.map(\.display) == [1, 1, 1, 2, 2, 2, 3, 3])
+    }
+}
+
+@Test func unlimitedReapplyAndDryRunsDoNotUseTheLimit() throws {
+    try withPreferences { preferences in
+        let current = testMode(11, 2560, 720)
+        let target = testMode(12, 3584, 1008)
+        let display = testDisplay(current: current, modes: [current, target])
+        let switcher = FakeModeSwitcher()
+        var now = ContinuousClock().now
+        let limiter = ScaleReapplyLimiter(now: { now })
+        try preferences.save(target.pointsSize, for: display)
+
+        func run(dryRun: Bool = false) -> ReapplyReport {
+            reapply(displays: [display], preferences: preferences, switcher: switcher, dryRun: dryRun, limiter: limiter)
+        }
+
+        for _ in 0..<4 {
+            let report = reapply(displays: [display], preferences: preferences, switcher: switcher, dryRun: false)
+            #expect(!report.hadErrors)
+            #expect(report.lines.first?.contains("switched") == true)
+        }
+        #expect(switcher.calls.count == 4)
+
+        #expect(!run(dryRun: true).hadErrors)
+        for _ in 0..<3 {
+            #expect(!run().hadErrors)
+        }
+        #expect(run().hadErrors)
+        #expect(switcher.calls.count == 7)
+
+        now += .seconds(59)
+        let preview = run(dryRun: true)
+        #expect(!preview.hadErrors)
+        #expect(preview.lines.first?.contains("would switch") == true)
+        #expect(switcher.calls.count == 7)
+
+        now += .seconds(1)
+        #expect(!run().hadErrors)
+        #expect(switcher.calls.count == 8)
+    }
+}
+
 @Test func aFailedSwitchKeepsThePreviousPreference() throws {
     try withPreferences { preferences in
         let display = testDisplay()
@@ -252,8 +370,8 @@ private final class FakeModeSwitcher: ModeSwitcher {
     init(fails: Bool = false) { self.fails = fails }
 
     func setMode(display: CGDirectDisplayID, modeID: Int32) throws {
-        if fails { throw SwitchFailure() }
         calls.append(Call(display: display, modeID: modeID))
+        if fails { throw SwitchFailure() }
     }
 }
 
