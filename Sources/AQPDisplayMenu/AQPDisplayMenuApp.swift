@@ -113,6 +113,7 @@ final class MenuModel: ObservableObject {
     private let scaleListServices: ScaleListServices
     private let switcher = CoreGraphicsModeSwitcher()
     private let preferences = ScalePreferences()
+    private let reapplyLimiter = ScaleReapplyLimiter()
     private let favoriteScales = FavoriteScales()
     private let loginItemService: (any LoginItemService)?
     private var pendingReapply: Task<Void, Never>?
@@ -183,7 +184,8 @@ final class MenuModel: ObservableObject {
     private func refreshAndReapply() {
         do {
             let online = try provider.displays()
-            let report = reapply(displays: online, preferences: preferences, switcher: switcher, dryRun: false)
+            let report = reapply(displays: online, preferences: preferences, switcher: switcher,
+                                 dryRun: false, limiter: reapplyLimiter)
             let refreshed = try provider.displays()
             brightness.displaysChanged(refreshed)
             displays = refreshed
@@ -303,6 +305,7 @@ final class MenuModel: ObservableObject {
                 errorMessage = "\(display.name) is no longer connected."
                 return
             }
+            reapplyLimiter.reset(for: live)
             guard let option = selection.option(for: live) else {
                 errorMessage = "Scale \(selection) is no longer available on \(live.name)."
                 return
