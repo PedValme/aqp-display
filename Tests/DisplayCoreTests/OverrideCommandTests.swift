@@ -242,6 +242,41 @@ private final class FakeOverrideInstaller: OverrideInstaller {
     }
 }
 
+@Test @MainActor func rejectedOverrideInstallDoesNotCreateUndoHistoryForAnExternalChange() throws {
+    try withOverrideTestDirectory { directory in
+        let harness = InstallerHarness(directory: directory)
+        let cli = OverrideCLI(installer: harness.installer)
+        let original = try originalOverride()
+        try harness.writeOverride(original)
+        try cli.run("install", "main", "--min", "2560", "--max", "2560", "--yes")
+
+        let changed = Data("changed during approval".utf8)
+        harness.beforeCommand = { [target = harness.target] in try changed.write(to: target) }
+        #expect(throws: OverrideScriptFailure(status: 1, message: "The override changed while waiting for approval. Try again.")) {
+            try cli.run("install", "main", "--min", "2592", "--max", "2592", "--yes")
+        }
+        #expect(try Data(contentsOf: harness.target) == changed)
+        #expect(try harness.savedBackups() == [original])
+        #expect(try harness.stagedFiles().isEmpty)
+    }
+}
+
+@Test @MainActor func failedOverrideInstallKeepsBackupWhenProposedBytesWereWritten() throws {
+    try withOverrideTestDirectory { directory in
+        let harness = InstallerHarness(directory: directory)
+        let cli = OverrideCLI(installer: harness.installer)
+        let original = try originalOverride()
+        try harness.writeOverride(original)
+        harness.afterCommand = { throw CopyCancelled() }
+
+        #expect(throws: CopyCancelled.self) {
+            try cli.run("install", "main", "--min", "2560", "--max", "2560", "--yes")
+        }
+        #expect(try Data(contentsOf: harness.target) != original)
+        #expect(try harness.savedBackups() == [original])
+    }
+}
+
 @Test @MainActor func failedOverrideUndoKeepsTheHistoryAvailableForRetry() throws {
     try withOverrideTestDirectory { directory in
         let harness = InstallerHarness(directory: directory)
@@ -416,6 +451,7 @@ private final class InstallerHarness {
     var absentMarkersAtMutation: [Int] = []
     var failCopy = false
     var beforeCommand: (() throws -> Void)?
+    var afterCommand: (() throws -> Void)?
 
     init(directory: URL) {
         self.directory = directory
@@ -436,6 +472,7 @@ private final class InstallerHarness {
             }
             try self.beforeCommand?()
             try self.runShell(command)
+            try self.afterCommand?()
         }
     }
 
