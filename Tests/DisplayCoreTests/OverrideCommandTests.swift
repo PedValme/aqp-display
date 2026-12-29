@@ -277,6 +277,29 @@ private final class FakeOverrideInstaller: OverrideInstaller {
     }
 }
 
+@Test @MainActor func failedOverrideInstallKeepsBackupWhenTheTargetIsGone() throws {
+    try withOverrideTestDirectory { directory in
+        let harness = InstallerHarness(directory: directory)
+        let cli = OverrideCLI(installer: harness.installer)
+        let original = try originalOverride()
+        try harness.writeOverride(original)
+        harness.afterCommand = { [target = harness.target] in
+            try FileManager.default.removeItem(at: target)
+            throw CopyCancelled()
+        }
+
+        #expect(throws: CopyCancelled.self) {
+            try cli.run("install", "main", "--min", "2560", "--max", "2560", "--yes")
+        }
+        #expect(!FileManager.default.fileExists(atPath: harness.target.path))
+        #expect(try harness.savedBackups() == [original])
+
+        harness.afterCommand = nil
+        try cli.run("undo", "main", "--yes")
+        #expect(try Data(contentsOf: harness.target) == original)
+    }
+}
+
 @Test @MainActor func failedOverrideUndoKeepsTheHistoryAvailableForRetry() throws {
     try withOverrideTestDirectory { directory in
         let harness = InstallerHarness(directory: directory)
