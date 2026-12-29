@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+- Stop re-applying a saved scale after three attempts in a row when the monitor or macOS keeps reverting it, and say so
+  in the menu. Before, the screen could keep switching modes (#12).
+- A scale list install that fails no longer leaves an undo entry when the list was not changed by the app (#10, thanks
+  to @shiwng).
+
 ## 0.2.0
 
 - Adjust the brightness of external monitors from the menu, on monitors that report it over DDC/CI. The app remembers
