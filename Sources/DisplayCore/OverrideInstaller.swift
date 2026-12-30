@@ -60,8 +60,10 @@ public struct SystemOverrideInstaller: OverrideInstaller {
             do {
                 try installFile(data, to: target, afterCheck: checkTarget(target, matches: existing))
             } catch {
-                // A cancelled prompt must not change the undo target.
-                if (try? (overrideFileData(at: target) == existing)) == true {
+                // Drop the backup if the target did not change or holds bytes from another writer. Keep it if our write
+                // took effect, the target is gone (install unlinks it when it cannot set the owner) or it is unreadable.
+                if case let .success(current) = Result(catching: { try overrideFileData(at: target) }),
+                   current == existing || (current != nil && current != data) {
                     try? FileManager.default.removeItem(at: backup)
                 }
                 throw error
